@@ -46,29 +46,43 @@ const ACTIONS = [
 export default function HomeScreen() {
   const { colors, isDark } = useAppTheme();
 
-  const heroBg       = isDark ? "#0F172A" : "#FFFFFF";
-  const heroBorder   = isDark ? "#1E293B" : "#E2E8F0";
-  const badgeBg      = isDark ? "#16A34A22" : "#DCFCE7";
-  const badgeBorder  = isDark ? "#166534"   : "#86EFAC";
-  const divider      = isDark ? "#1E293B"   : "#F1F5F9";
+  const heroBg = isDark ? "#0F172A" : "#FFFFFF";
+  const heroBorder = isDark ? "#1E293B" : "#E2E8F0";
+  const badgeBg = isDark ? "#16A34A22" : "#DCFCE7";
+  const badgeBorder = isDark ? "#166534" : "#86EFAC";
+  const divider = isDark ? "#1E293B" : "#F1F5F9";
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { backgroundColor: colors.background }]}
+        contentContainerStyle={[
+          styles.scroll,
+          { backgroundColor: colors.background },
+        ]}
       >
-
         <View style={styles.topContent}>
           {/* ─── Brand Hero ─── */}
-          <View style={[styles.hero, { backgroundColor: heroBg, borderColor: heroBorder }]}>
-
+          <View
+            style={[
+              styles.hero,
+              { backgroundColor: heroBg, borderColor: heroBorder },
+            ]}
+          >
             {/* Top accent bar */}
             <View style={styles.accentBar} />
 
             <View style={styles.heroBody}>
               {/* Logo */}
-              <View style={[styles.logoWrap, { backgroundColor: isDark ? "#0D1F0D" : "#F0FDF4", borderColor: "#16A34A" }]}>
+              <View
+                style={[
+                  styles.logoWrap,
+                  {
+                    backgroundColor: isDark ? "#0D1F0D" : "#F0FDF4",
+                    borderColor: "#16A34A",
+                  },
+                ]}
+              >
                 <Image
                   source={require("@/assets/images/app-logo.png")}
                   style={styles.logo}
@@ -78,7 +92,9 @@ export default function HomeScreen() {
 
               {/* App name */}
               <Text style={styles.appName}>
-                <Text style={{ color: isDark ? "#F8FAFC" : "#0F172A" }}>Cric</Text>
+                <Text style={{ color: isDark ? "#F8FAFC" : "#0F172A" }}>
+                  Cric
+                </Text>
                 <Text style={{ color: "#16A34A" }}>Score</Text>
               </Text>
 
@@ -89,14 +105,23 @@ export default function HomeScreen() {
 
               {/* Feature headline */}
               <Text style={[styles.featureHeadline, { color: colors.muted }]}>
-               Toss & decide · Score live · Save scorecards {"\n"}Match History · Generate posters · Export PDFs
+                Toss & decide · Score live · Save scorecards {"\n"}Match History
+                · Generate posters · Export PDFs
               </Text>
 
               {/* Feature chips */}
               <View style={styles.chipRow}>
                 {CHIPS.map((c) => (
-                  <View key={c} style={[styles.chip, { backgroundColor: badgeBg, borderColor: badgeBorder }]}>
-                    <Text style={[styles.chipText, { color: colors.primary }]}>{c}</Text>
+                  <View
+                    key={c}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: badgeBg, borderColor: badgeBorder },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: colors.primary }]}>
+                      {c}
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -104,7 +129,12 @@ export default function HomeScreen() {
           </View>
 
           {/* ─── Action Cards ─── */}
-          <View style={[styles.actionCard, { backgroundColor: heroBg, borderColor: heroBorder }]}>
+          <View
+            style={[
+              styles.actionCard,
+              { backgroundColor: heroBg, borderColor: heroBorder },
+            ]}
+          >
             {ACTIONS.map((action, index) => (
               <View key={action.label}>
                 <TouchableOpacity
@@ -113,25 +143,43 @@ export default function HomeScreen() {
                   activeOpacity={0.6}
                 >
                   {/* Icon bubble */}
-                  <View style={[styles.iconBubble, { backgroundColor: action.accent }]}>
+                  <View
+                    style={[
+                      styles.iconBubble,
+                      { backgroundColor: action.accent },
+                    ]}
+                  >
                     <Text style={styles.actionEmoji}>{action.emoji}</Text>
                   </View>
 
                   {/* Text */}
                   <View style={styles.actionText}>
-                    <Text style={[styles.actionLabel, { color: colors.text }]}>{action.label}</Text>
-                    <Text style={[styles.actionHint, { color: colors.muted }]}>{action.hint}</Text>
+                    <Text style={[styles.actionLabel, { color: colors.text }]}>
+                      {action.label}
+                    </Text>
+                    <Text style={[styles.actionHint, { color: colors.muted }]}>
+                      {action.hint}
+                    </Text>
                   </View>
 
                   {/* Arrow */}
-                  <View style={[styles.arrowWrap, { backgroundColor: action.accent + "18" }]}>
-                    <Text style={[styles.arrow, { color: action.accent }]}>›</Text>
+                  <View
+                    style={[
+                      styles.arrowWrap,
+                      { backgroundColor: action.accent + "18" },
+                    ]}
+                  >
+                    <Text style={[styles.arrow, { color: action.accent }]}>
+                      ›
+                    </Text>
                   </View>
                 </TouchableOpacity>
 
                 {/* Divider — skip after last */}
                 {index < ACTIONS.length - 1 && (
-                  <View style={[styles.divider, { backgroundColor: divider }]} />
+                  <View
+                    style={[styles.divider, { backgroundColor: divider }]}
+                  />
                 )}
               </View>
             ))}
@@ -140,9 +188,8 @@ export default function HomeScreen() {
 
         {/* ─── Footer ─── */}
         <Text style={[styles.footer, { color: colors.muted }]}>
-          CricScore © 2026 · Developed by Usama 🏏
+          CricScore © 2026 🏏 Developed by Usama
         </Text>
-
       </ScrollView>
     </SafeAreaView>
   );
@@ -195,8 +242,8 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   logo: {
-    width: 56,
-    height: 56,
+    width: 62,
+    height: 62,
   },
   appName: {
     fontSize: 32,

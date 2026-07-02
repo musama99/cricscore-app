@@ -127,7 +127,7 @@ export default function AboutScreen() {
           <InfoRow label="Platform" value="Android first" colors={colors} />
           <InfoRow
             label="App Name"
-            value="CricScore: Offline Cricket Scoring"
+            value="CricScore: Cricket Scoring"
             colors={colors}
           />
         </View>
@@ -153,7 +153,7 @@ export default function AboutScreen() {
         </View>
 
         <Text style={[styles.footer, { color: colors.muted }]}>
-          Made for cricket lovers 🏏 • By Usama
+          Made for cricket lovers 🏏 By Usama
         </Text>
       </ScrollView>
     </SafeAreaView>

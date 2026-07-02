@@ -3438,7 +3438,7 @@ const styles = StyleSheet.create({
   },
   homeText: {
     color: "#FFFFFF",
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: "900",
     marginTop: -3,
   },
