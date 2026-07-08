@@ -1,10 +1,10 @@
 import { router } from "expo-router";
 import {
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -16,9 +16,9 @@ const guideSections = [
     icon: "🏏",
     items: [
       "Tap Create New Match.",
-      "Enter match name, teams, overs and wickets.",
-      "Select toss winner and Bat/Bowl decision.",
-      "Start scoring after adding opening batters and bowler.",
+      "Enter match name, teams, total overs and wickets.",
+      "Select toss winner and choose Bat or Bowl.",
+      "Add opening batters, select striker and add the opening bowler.",
     ],
   },
   {
@@ -27,7 +27,7 @@ const guideSections = [
     items: [
       "Use 0–6 buttons for normal runs.",
       "Odd runs automatically change strike.",
-      "Over changes automatically after 6 legal balls.",
+      "The over changes automatically after 6 legal balls.",
       "Use Undo to remove the last scoring event.",
     ],
   },
@@ -37,17 +37,17 @@ const guideSections = [
     items: [
       "Wide and No Ball do not count as legal balls.",
       "Bye and Leg Bye count as legal balls.",
-      "No Ball runs from bat go to batter plus 1 extra.",
-      "Extras are shown separately in scorecard.",
+      "No Ball runs from the bat go to the batter plus 1 extra.",
+      "Extras are shown separately in the scorecard and reports.",
     ],
   },
   {
     title: "Wickets",
     icon: "🔴",
     items: [
-      "For bowled, LBW and hit wicket, only striker can be out.",
-      "For run out, you can select the dismissed batter.",
-      "Bowler gets wicket credit except run out.",
+      "For bowled, LBW and hit wicket, only the striker can be out.",
+      "For run out, select the dismissed batter.",
+      "The bowler gets wicket credit except for run out.",
       "Fall of wickets appears in the scorecard.",
     ],
   },
@@ -56,8 +56,8 @@ const guideSections = [
     icon: "🟡",
     items: [
       "Retired Hurt/Injury/Illness does not add a wicket.",
-      "Retired batter can return later.",
-      "If batter returns, status changes back to not out.",
+      "A retired batter can return later.",
+      "If the batter returns, the status changes back to not out.",
     ],
   },
   {
@@ -66,7 +66,8 @@ const guideSections = [
     items: [
       "Innings ends after max overs or all wickets.",
       "Second innings target is calculated automatically.",
-      "Match result appears after second innings ends.",
+      "Match result appears after the second innings ends.",
+      "Review the scorecard before starting the next innings.",
     ],
   },
   {
@@ -75,7 +76,7 @@ const guideSections = [
     items: [
       "Scorecard shows batting, bowling, timeline, extras and wickets.",
       "Overs tab shows over-by-over details.",
-      "Analytics shows partnerships and graphs.",
+      "Analytics shows partnerships, Manhattan and Worm graphs.",
     ],
   },
   {
@@ -91,9 +92,9 @@ const guideSections = [
     title: "Export & Share",
     icon: "📤",
     items: [
-      "Use Share Image to share scorecard or summary.",
+      "Use Share Image to share a scorecard or summary.",
       "Use Save Image to save it to gallery.",
-      "PDF export is planned for a future version.",
+      "Use PDF Preview or Export to create professional match reports.",
     ],
   },
 ];
@@ -123,11 +124,9 @@ export default function HelpGuideScreen() {
         >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
-
         <Text style={[styles.headerTitle, { color: colors.text }]}>
           Help & Guide
         </Text>
-
         <TouchableOpacity
           style={[
             styles.headerBtn,
@@ -176,14 +175,12 @@ export default function HelpGuideScreen() {
               >
                 <Text style={styles.sectionIcon}>{section.icon}</Text>
               </View>
-
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
                 {section.title}
               </Text>
             </View>
-
             {section.items.map((item, index) => (
-              <View key={index} style={styles.guideRow}>
+              <View key={`${section.title}-${index}`} style={styles.guideRow}>
                 <Text style={[styles.bullet, { color: colors.primaryLight }]}>
                   •
                 </Text>
@@ -222,9 +219,7 @@ export default function HelpGuideScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
+  safeArea: { flex: 1 },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -241,23 +236,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 1,
   },
-  headerBtnText: {
-    fontSize: 30,
-    fontWeight: "900",
-    marginTop: -3,
-  },
-  homeText: {
-    fontSize: 20,
-    fontWeight: "900",
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: "900",
-  },
-  container: {
-    padding: 14,
-    paddingBottom: 30,
-  },
+  headerBtnText: { fontSize: 30, fontWeight: "900", marginTop: -3 },
+  homeText: { fontSize: 20, fontWeight: "900" },
+  headerTitle: { fontSize: 20, fontWeight: "900" },
+  container: { padding: 14, paddingBottom: 30 },
   heroCard: {
     borderRadius: 24,
     padding: 20,
@@ -265,15 +247,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 14,
   },
-  heroIcon: {
-    fontSize: 42,
-    marginBottom: 8,
-  },
-  heroTitle: {
-    fontSize: 24,
-    fontWeight: "900",
-    textAlign: "center",
-  },
+  heroIcon: { fontSize: 42, marginBottom: 8 },
+  heroTitle: { fontSize: 24, fontWeight: "900", textAlign: "center" },
   heroText: {
     fontSize: 13,
     fontWeight: "700",
@@ -281,12 +256,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginTop: 8,
   },
-  card: {
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    marginBottom: 12,
-  },
+  card: { borderRadius: 18, padding: 14, borderWidth: 1, marginBottom: 12 },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -300,45 +270,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 10,
   },
-  sectionIcon: {
-    fontSize: 20,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "900",
-    flex: 1,
-  },
-  guideRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginTop: 6,
-  },
-  bullet: {
-    fontSize: 18,
-    fontWeight: "900",
-    marginRight: 8,
-    marginTop: -2,
-  },
-  guideText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: "700",
-    lineHeight: 19,
-  },
-  tipCard: {
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    marginTop: 4,
-  },
-  tipTitle: {
-    fontSize: 16,
-    fontWeight: "900",
-  },
-  tipText: {
-    fontSize: 13,
-    fontWeight: "800",
-    marginTop: 6,
-    lineHeight: 19,
-  },
+  sectionIcon: { fontSize: 20 },
+  sectionTitle: { fontSize: 16, fontWeight: "900", flex: 1 },
+  guideRow: { flexDirection: "row", alignItems: "flex-start", marginTop: 6 },
+  bullet: { fontSize: 18, fontWeight: "900", marginRight: 8, marginTop: -2 },
+  guideText: { flex: 1, fontSize: 13, fontWeight: "700", lineHeight: 19 },
+  tipCard: { borderRadius: 18, padding: 16, borderWidth: 1, marginTop: 4 },
+  tipTitle: { fontSize: 16, fontWeight: "900" },
+  tipText: { fontSize: 13, fontWeight: "800", marginTop: 6, lineHeight: 19 },
 });

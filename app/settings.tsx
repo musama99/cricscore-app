@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import {
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,20 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { deleteMatch, getSavedMatches } from "@/utils/match-storage";
 import { useAppTheme } from "@/utils/theme-context";
 
+const SUPPORT_URL = "https://musama99.github.io/usama-apps-studio/support/";
+const PRIVACY_URL =
+  "https://musama99.github.io/usama-apps-studio/privacy/index.html";
+const APP_PAGE_URL =
+  "https://musama99.github.io/usama-apps-studio/apps/cricscore/";
+
+const openUrl = async (url: string) => {
+  try {
+    await Linking.openURL(url);
+  } catch {
+    await Linking.openURL(APP_PAGE_URL);
+  }
+};
+
 export default function SettingsScreen() {
   const { colors, isDark, toggleTheme } = useAppTheme();
   const [showResetModal, setShowResetModal] = useState(false);
@@ -21,12 +36,8 @@ export default function SettingsScreen() {
   const resetAllMatches = async () => {
     const matches = await getSavedMatches();
     await Promise.all(matches.map((match) => deleteMatch(match.id)));
-
     setShowResetModal(false);
-
-    setTimeout(() => {
-      setShowSuccessModal(true);
-    }, 250);
+    setTimeout(() => setShowSuccessModal(true), 250);
   };
 
   return (
@@ -70,29 +81,14 @@ export default function SettingsScreen() {
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
             Appearance
           </Text>
-
-          <TouchableOpacity
-            style={[styles.row, { borderColor: colors.border }]}
+          <SettingsRow
+            icon={isDark ? "☀️" : "🌙"}
+            title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            subtitle="Change app appearance for this session"
+            accent={isDark ? "#FACC15" : "#0F172A"}
+            colors={colors}
             onPress={toggleTheme}
-          >
-            <View
-              style={[
-                styles.iconBox,
-                { backgroundColor: isDark ? "#FACC15" : "#0F172A" },
-              ]}
-            >
-              <Text style={styles.iconText}>{isDark ? "☀️" : "🌙"}</Text>
-            </View>
-
-            <View style={styles.rowTextWrap}>
-              <Text style={[styles.rowTitle, { color: colors.text }]}>
-                {isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              </Text>
-              <Text style={[styles.rowSubtitle, { color: colors.muted }]}>
-                Change app appearance for this session
-              </Text>
-            </View>
-          </TouchableOpacity>
+          />
         </View>
 
         <View
@@ -102,44 +98,74 @@ export default function SettingsScreen() {
           ]}
         >
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            Support
+            App Preferences
           </Text>
+          <PreferenceRow
+            label="Default Overs"
+            value="20 overs"
+            colors={colors}
+          />
+          <PreferenceRow
+            label="Default Wickets"
+            value="10 wickets"
+            colors={colors}
+          />
+          <PreferenceRow
+            label="Scoring Mode"
+            value="Offline first"
+            colors={colors}
+          />
+          <PreferenceRow
+            label="Match Data"
+            value="Stored on device"
+            colors={colors}
+          />
+          <Text style={[styles.note, { color: colors.muted }]}>
+            More editable preferences can be added in future updates.
+          </Text>
+        </View>
 
-          <TouchableOpacity
-            style={[styles.row, { borderColor: colors.border }]}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.screen, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            Support & Information
+          </Text>
+          <SettingsRow
+            icon="📘"
+            title="Help & Guide"
+            subtitle="Learn scoring rules and app features"
+            accent="#7C3AED"
+            colors={colors}
             onPress={() => router.push("/help-guide")}
-          >
-            <View style={[styles.iconBox, { backgroundColor: "#7C3AED" }]}>
-              <Text style={styles.iconText}>📘</Text>
-            </View>
-
-            <View style={styles.rowTextWrap}>
-              <Text style={[styles.rowTitle, { color: colors.text }]}>
-                Help & Guide
-              </Text>
-              <Text style={[styles.rowSubtitle, { color: colors.muted }]}>
-                Learn scoring rules and app features
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.row, { borderColor: colors.border }]}
+          />
+          <SettingsRow
+            icon="ℹ️"
+            title="About CricScore"
+            subtitle="Version, website, privacy and support links"
+            accent="#0284C7"
+            colors={colors}
             onPress={() => router.push("/about")}
-          >
-            <View style={[styles.iconBox, { backgroundColor: "#0284C7" }]}>
-              <Text style={styles.iconText}>ℹ️</Text>
-            </View>
-
-            <View style={styles.rowTextWrap}>
-              <Text style={[styles.rowTitle, { color: colors.text }]}>
-                About CricScore
-              </Text>
-              <Text style={[styles.rowSubtitle, { color: colors.muted }]}>
-                Version, features and app information
-              </Text>
-            </View>
-          </TouchableOpacity>
+          />
+          <SettingsRow
+            icon="🔒"
+            title="Privacy Policy"
+            subtitle="Open CricScore privacy policy"
+            accent="#16A34A"
+            colors={colors}
+            onPress={() => openUrl(PRIVACY_URL)}
+          />
+          <SettingsRow
+            icon="🛠️"
+            title="Support Website"
+            subtitle="Report issues or request features"
+            accent="#EA580C"
+            colors={colors}
+            onPress={() => openUrl(SUPPORT_URL)}
+          />
         </View>
 
         <View
@@ -151,30 +177,22 @@ export default function SettingsScreen() {
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
             Data
           </Text>
-
-          <TouchableOpacity
-            style={[styles.row, { borderColor: colors.border }]}
+          <SettingsRow
+            icon="🗑️"
+            title="Reset All Matches"
+            subtitle="Permanently delete all saved match data"
+            accent="#7F1D1D"
+            colors={colors}
+            titleColor={colors.danger}
             onPress={() => setShowResetModal(true)}
-          >
-            <View style={[styles.iconBox, { backgroundColor: "#7F1D1D" }]}>
-              <Text style={styles.iconText}>🗑️</Text>
-            </View>
-
-            <View style={styles.rowTextWrap}>
-              <Text style={[styles.rowTitle, { color: colors.danger }]}>
-                Reset All Matches
-              </Text>
-              <Text style={[styles.rowSubtitle, { color: colors.muted }]}>
-                Permanently delete all saved match data
-              </Text>
-            </View>
-          </TouchableOpacity>
+          />
         </View>
 
         <Text style={[styles.footer, { color: colors.muted }]}>
-          CricScore © 2026 🏏 Developed by Usama
+          CricScore © 2026 · Usama Apps Studio
         </Text>
       </ScrollView>
+
       <Modal visible={showResetModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View
@@ -186,16 +204,13 @@ export default function SettingsScreen() {
             <View style={styles.modalIconCircle}>
               <Text style={styles.modalIcon}>🗑️</Text>
             </View>
-
             <Text style={[styles.modalTitle, { color: colors.text }]}>
               Reset All Matches?
             </Text>
-
             <Text style={[styles.modalMessage, { color: colors.muted }]}>
               This will permanently delete all saved matches. This action cannot
               be undone.
             </Text>
-
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={[
@@ -208,7 +223,6 @@ export default function SettingsScreen() {
                   Cancel
                 </Text>
               </TouchableOpacity>
-
               <TouchableOpacity
                 style={styles.modalDeleteButton}
                 onPress={resetAllMatches}
@@ -219,6 +233,7 @@ export default function SettingsScreen() {
           </View>
         </View>
       </Modal>
+
       <Modal visible={showSuccessModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View
@@ -230,15 +245,12 @@ export default function SettingsScreen() {
             <View style={styles.successIconCircle}>
               <Text style={styles.modalIcon}>✓</Text>
             </View>
-
             <Text style={[styles.modalTitle, { color: colors.text }]}>
               Matches Deleted
             </Text>
-
             <Text style={[styles.modalMessage, { color: colors.muted }]}>
               All saved matches have been successfully removed from this device.
             </Text>
-
             <TouchableOpacity
               style={[
                 styles.modalOkButton,
@@ -252,6 +264,66 @@ export default function SettingsScreen() {
         </View>
       </Modal>
     </SafeAreaView>
+  );
+}
+
+function SettingsRow({
+  icon,
+  title,
+  subtitle,
+  accent,
+  colors,
+  onPress,
+  titleColor,
+}: {
+  icon: string;
+  title: string;
+  subtitle: string;
+  accent: string;
+  colors: any;
+  onPress: () => void;
+  titleColor?: string;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.row, { borderColor: colors.border }]}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
+      <View style={[styles.iconBox, { backgroundColor: accent }]}>
+        <Text style={styles.iconText}>{icon}</Text>
+      </View>
+      <View style={styles.rowTextWrap}>
+        <Text style={[styles.rowTitle, { color: titleColor || colors.text }]}>
+          {title}
+        </Text>
+        <Text style={[styles.rowSubtitle, { color: colors.muted }]}>
+          {subtitle}
+        </Text>
+      </View>
+      <Text style={[styles.rowArrow, { color: colors.primaryLight }]}>›</Text>
+    </TouchableOpacity>
+  );
+}
+
+function PreferenceRow({
+  label,
+  value,
+  colors,
+}: {
+  label: string;
+  value: string;
+  colors: any;
+}) {
+  return (
+    <View style={[styles.preferenceRow, { borderBottomColor: colors.border }]}>
+      <Text style={[styles.preferenceLabel, { color: colors.muted }]}>
+        {label}
+      </Text>
+      <Text style={[styles.preferenceValue, { color: colors.text }]}>
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -273,70 +345,56 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 1,
   },
-  headerBtnText: {
-    fontSize: 30,
-    fontWeight: "900",
-    marginTop: -3,
-  },
-  homeText: {
-    fontSize: 20,
-    fontWeight: "900",
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "900",
-  },
-  container: {
-    padding: 14,
-    paddingBottom: 30,
-  },
-  card: {
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: "900",
-    marginBottom: 10,
-  },
+  headerBtnText: { fontSize: 30, fontWeight: "900", marginTop: -3 },
+  homeText: { fontSize: 20, fontWeight: "900" },
+  title: { fontSize: 20, fontWeight: "900" },
+  container: { padding: 14, paddingBottom: 30 },
+  card: { borderRadius: 18, padding: 14, borderWidth: 1, marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: "900", marginBottom: 10 },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: 14,
-    paddingVertical: 12,
+    paddingVertical: 13,
     borderBottomWidth: 1,
+    gap: 12,
   },
   iconBox: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 12,
   },
-  iconText: {
-    fontSize: 20,
-  },
-  rowTextWrap: {
-    flex: 1,
-  },
-  rowTitle: {
-    fontSize: 15,
-    fontWeight: "900",
-  },
+  iconText: { fontSize: 21 },
+  rowTextWrap: { flex: 1 },
+  rowTitle: { fontSize: 14, fontWeight: "900" },
   rowSubtitle: {
     fontSize: 12,
     fontWeight: "700",
-    marginTop: 3,
+    marginTop: 2,
     lineHeight: 17,
   },
+  rowArrow: { fontSize: 26, fontWeight: "900" },
+  preferenceRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+    borderBottomWidth: 1,
+    paddingVertical: 11,
+  },
+  preferenceLabel: { fontSize: 13, fontWeight: "800" },
+  preferenceValue: {
+    fontSize: 13,
+    fontWeight: "900",
+    textAlign: "right",
+    flex: 1,
+  },
+  note: { fontSize: 12, fontWeight: "700", lineHeight: 18, marginTop: 12 },
   footer: {
     textAlign: "center",
     fontSize: 12,
     fontWeight: "700",
-    marginTop: 10,
+    marginTop: 8,
   },
   modalOverlay: {
     flex: 1,
@@ -361,14 +419,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 14,
   },
-  modalIcon: {
-    fontSize: 28,
-  },
-  modalTitle: {
-    fontSize: 21,
-    fontWeight: "900",
-    textAlign: "center",
-  },
+  modalIcon: { fontSize: 28, color: "#FFFFFF", fontWeight: "900" },
+  modalTitle: { fontSize: 21, fontWeight: "900", textAlign: "center" },
   modalMessage: {
     fontSize: 13,
     fontWeight: "700",
@@ -376,12 +428,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 8,
   },
-  modalActions: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 20,
-    width: "100%",
-  },
+  modalActions: { flexDirection: "row", gap: 12, marginTop: 20, width: "100%" },
   modalCancelButton: {
     flex: 1,
     borderRadius: 14,
@@ -389,10 +436,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderWidth: 1,
   },
-  modalCancelText: {
-    fontSize: 14,
-    fontWeight: "900",
-  },
+  modalCancelText: { fontSize: 14, fontWeight: "900" },
   modalDeleteButton: {
     flex: 1,
     borderRadius: 14,
@@ -400,11 +444,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: "#DC2626",
   },
-  modalDeleteText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "900",
-  },
+  modalDeleteText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
   successIconCircle: {
     width: 64,
     height: 64,
@@ -421,9 +461,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 20,
   },
-  modalOkText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "900",
-  },
+  modalOkText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
 });

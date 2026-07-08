@@ -61,7 +61,7 @@ export default function LauncherScreen() {
           },
         ]}
       >
-        CricScore © 2026
+        CricScore © 2026 · Usama Apps Studio
       </Animated.Text>
     </ImageBackground>
   );

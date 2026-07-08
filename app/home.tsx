@@ -100,7 +100,7 @@ export default function HomeScreen() {
 
               {/* Tagline */}
               <Text style={[styles.tagline, { color: colors.muted }]}>
-                Professional offline cricket scoring
+                Professional Offline Cricket Scoring
               </Text>
 
               {/* Feature headline */}
@@ -188,7 +188,7 @@ export default function HomeScreen() {
 
         {/* ─── Footer ─── */}
         <Text style={[styles.footer, { color: colors.muted }]}>
-          CricScore © 2026 🏏 Developed by Usama
+          CricScore © 2026 · Usama Apps Studio
         </Text>
       </ScrollView>
     </SafeAreaView>

@@ -19,7 +19,7 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.usama.cricscore"
+      "package": "com.usamaappsstudio.cricscore"
     },
     "web": {
       "output": "static",
