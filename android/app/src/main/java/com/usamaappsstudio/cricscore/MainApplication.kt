@@ -1,4 +1,4 @@
-package com.usama.cricscore
+package com.usamaappsstudio.cricscore
 
 import android.app.Application
 import android.content.res.Configuration

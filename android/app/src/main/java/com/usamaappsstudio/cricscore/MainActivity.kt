@@ -1,4 +1,4 @@
-package com.usama.cricscore
+package com.usamaappsstudio.cricscore
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build
