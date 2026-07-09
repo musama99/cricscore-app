@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "CricScore: Cricket Scoring",
-    "slug": "CricScore",
+    "slug": "CricketScorecard",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon.png",
