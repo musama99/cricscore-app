@@ -553,6 +553,10 @@ export default function ScoringScreen() {
     return Math.max(totalOvers * 6 - legalBalls, 0);
   }, [totalOvers, legalBalls]);
 
+  const remainingOversDisplay = useMemo(() => {
+    return `${Math.floor(chaseBallsLeft / 6)}.${chaseBallsLeft % 6}`;
+  }, [chaseBallsLeft]);
+
   const requiredRunRate = useMemo(() => {
     if (!target || chaseNeed === 0) return "0.00";
     if (chaseBallsLeft === 0) return "—";
@@ -1676,6 +1680,13 @@ export default function ScoringScreen() {
                 <Text style={styles.scoreStatLabel}>Wickets Left</Text>
                 <Text style={styles.scoreStatValueRed}>
                   {Math.max(totalWickets - totalWicketsDown, 0)}
+                </Text>
+              </View>
+              <View style={styles.scoreStatDivider} />
+              <View style={styles.scoreStatItem}>
+                <Text style={styles.scoreStatLabel}>Overs Left</Text>
+                <Text style={styles.scoreStatValue}>
+                  {remainingOversDisplay}
                 </Text>
               </View>
               <View style={styles.scoreStatDivider} />
@@ -3544,7 +3555,7 @@ const styles = StyleSheet.create({
   },
   scoreStatLabel: {
     color: "#DCFCE7",
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: "800",
   },
   scoreStatValue: {
