@@ -1,50 +1,249 @@
-# Welcome to your Expo app 👋
+# 🏏 CricScore
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A modern offline-first cricket scoring application built with React Native and Expo.
 
-## Get started
+CricScore allows users to score cricket matches ball-by-ball, generate professional scorecards, export PDF reports, and resume matches anytime.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## ✨ Features
 
-2. Start the app
+### Match Management
 
-   ```bash
-   npx expo start
-   ```
+- Create unlimited cricket matches
+- Custom match name
+- Team names
+- Custom overs (1–100)
+- Custom wickets (1–20)
+- Toss screen with virtual coin flip
+- Resume unfinished matches
+- Match history
+- Delete matches
 
-In the output, you'll find options to open the app in a
+---
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+### Live Scoring
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+- Ball-by-ball scoring
+- Runs (0–6)
+- Wide
+- No Ball
+- Bye
+- Leg Bye
+- Wicket
+- Wide + Wicket
+- No Ball + Wicket
+- Undo
+- Swap Strike
+- Retire Batter
 
-## Get a fresh project
+Automatic:
 
-When you're ready, run:
+- Strike rotation
+- Bowler change
+- End innings detection
+- Target calculation
+- Required Run Rate
+- Current Run Rate
+- Remaining wickets
+- Remaining overs
+
+---
+
+### Statistics
+
+Live Batting Statistics
+
+- Runs
+- Balls
+- 4s
+- 6s
+- Strike Rate
+
+Live Bowling Statistics
+
+- Overs
+- Maidens
+- Runs
+- Wickets
+- Economy
+
+---
+
+### Timeline
+
+- Ball-by-ball timeline
+- Extras support
+- Wickets
+- Auto scrolling
+
+---
+
+### Scorecard
+
+- Batting
+- Bowling
+- Extras
+- Fall of Wickets
+- Overs
+- Analytics
+- Partnership
+- Manhattan Graph
+- Worm Graph
+
+---
+
+### Match Summary
+
+- Winner
+- Player of Match
+- Top Batter
+- Top Bowler
+- Highest Partnership
+
+---
+
+### PDF Export
+
+Professional multi-page PDF reports
+
+Includes
+
+- Cover Page
+- Match Summary
+- First Innings
+- Second Innings
+- Batting Scorecards
+- Bowling Scorecards
+- Extras
+- Fall of Wickets
+- Partnerships
+- Analytics
+
+---
+
+## 📱 Screens
+
+- Home
+- Create Match
+- Toss
+- Live Scoring
+- Scorecard
+- Analytics
+- Match Summary
+- Match History
+- PDF Preview
+- Settings
+- About
+- Help
+
+---
+
+## 🛠 Tech Stack
+
+- React Native
+- Expo SDK 56
+- Expo Router
+- TypeScript
+- AsyncStorage
+- expo-print
+- expo-sharing
+- react-native-svg
+- react-native-gifted-charts
+
+---
+
+## Installation
+
+Clone the repository
 
 ```bash
-npm run reset-project
+git clone <repository-url>
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Install dependencies
 
-## Learn more
+```bash
+npm install
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Run
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+npx expo start
+```
 
-## Join the community
+Android
 
-Join our community of developers creating universal apps.
+```bash
+npx expo run:android
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+---
+
+## Build
+
+Android APK
+
+```bash
+eas build --platform android --profile preview
+```
+
+Play Store AAB
+
+```bash
+eas build --platform android --profile production
+```
+
+---
+
+## Project Structure
+
+```
+app/
+components/
+assets/
+utils/
+hooks/
+types/
+```
+
+---
+
+## Current Version
+
+**v1.0.0**
+
+### Included
+
+- Offline scoring
+- Professional scorecards
+- PDF export
+- Analytics
+- Match history
+- Modern UI
+- Dark mode
+
+---
+
+## Planned for v2
+
+- SQLite database
+- Backup & Restore
+- Player Career Statistics
+- Team Logos
+- Player Photos
+- Cloud Sync
+- Banner Ads
+- Multi-language
+- iOS Release
+
+---
+
+## License
+
+MIT License
+
+---
+
+Developed with ❤️ using React Native & Expo.
