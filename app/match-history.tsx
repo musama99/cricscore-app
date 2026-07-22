@@ -623,17 +623,22 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
   headerTitleWrap: {
-    alignItems: "center",
     flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
   },
   title: {
-    fontSize: 19,
-    fontWeight: "900",
+    fontSize: 18,
+    fontWeight: "700",
+    textAlign: "center",
+    flexShrink: 1,
   },
   subtitle: {
-    fontSize: 11,
-    fontWeight: "700",
-    marginTop: 2,
+    fontSize: 12,
+    textAlign: "center",
+    flexShrink: 1,
   },
   container: {
     padding: 14,
