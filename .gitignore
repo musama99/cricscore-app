@@ -45,3 +45,14 @@ AGENTS.md
 
 expo-env.d.ts
 # @end expo-cli
+
+# Expo generated native projects
+/android
+/ios
+
+# Android signing key
+*.jks
+*.keystore
+
+# Local EAS credentials
+credentials.json
