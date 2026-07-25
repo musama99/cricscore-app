@@ -708,7 +708,9 @@ export default function ScorecardScreen() {
 
   const saveScorecardImage = async () => {
     try {
-      const permission = await MediaLibrary.requestPermissionsAsync();
+      const permission = await MediaLibrary.requestPermissionsAsync(true, [
+        "photo",
+      ]);
 
       if (!permission.granted) {
         showNotice(

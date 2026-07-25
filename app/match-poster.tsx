@@ -445,7 +445,9 @@ export default function MatchPosterScreen() {
 
   const savePoster = async () => {
     try {
-      const permission = await MediaLibrary.requestPermissionsAsync();
+      const permission = await MediaLibrary.requestPermissionsAsync(true, [
+        "photo",
+      ]);
 
       if (!permission.granted) {
         showNotice(

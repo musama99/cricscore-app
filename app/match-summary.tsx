@@ -364,7 +364,9 @@ export default function MatchSummaryScreen() {
 
   const saveSummaryImage = async () => {
     try {
-      const permission = await MediaLibrary.requestPermissionsAsync();
+      const permission = await MediaLibrary.requestPermissionsAsync(true, [
+        "photo",
+      ]);
 
       if (!permission.granted) {
         showNotice(
