@@ -290,167 +290,128 @@ export function buildPdfReportHtml({
   ) =>
     `<h3>${heading}</h3><table><thead><tr><th>Pair</th><th>Runs</th><th>Balls</th></tr></thead><tbody>${rows.length ? rows.map((x) => `<tr><td>${escapeHtml(x.pair)}</td><td>${x.runs}</td><td>${x.balls}</td></tr>`).join("") : `<tr><td colspan="3">No partnerships</td></tr>`}</tbody></table>`;
 
-  const chunkItems = <T>(items: T[], size: number): T[][] => {
-    const chunks: T[][] = [];
-
-    for (let index = 0; index < items.length; index += size) {
-      chunks.push(items.slice(index, index + size));
-    }
-
-    return chunks;
-  };
-
-  const continuationPage = (
-    title: string,
-    content: string,
-    pageNumber: number,
-  ) => `
-    <section class="page innings-page continuation-page">
-      <div class="section-title">🏏 ${title} (Cont.${pageNumber > 1 ? ` ${pageNumber}` : ""})</div>
-      ${content}
-      <div class="footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div>
-    </section>
-  `;
-
+  // Keep each innings in one continuous document flow. The print engine
+  // paginates table rows naturally and repeats table headers on new pages,
+  // preserving the order: batting, bowling, extras, wickets, partnerships.
   const inningsPages = (
     item: InningsSnapshot,
     batters: BatterStat[],
     bowlers: BowlerStat[],
     title: string,
   ) => {
-    const firstPageBatterLimit = 6;
-    const firstPageBowlerLimit = 4;
-    const firstBatters = batters.slice(0, firstPageBatterLimit);
-    const firstBowlers = bowlers.slice(0, firstPageBowlerLimit);
-    const remainingBatters = batters.slice(firstPageBatterLimit);
-    const remainingBowlers = bowlers.slice(firstPageBowlerLimit);
     const fallOfWickets = getFallOfWickets(item);
     const partnerships = getPartnershipsForInnings(item);
 
-    const needsContinuation =
-      remainingBatters.length > 0 ||
-      remainingBowlers.length > 0 ||
-      fallOfWickets.length > 5 ||
-      partnerships.length > 5;
-
-    const firstPage = `
-      <section class="page innings-page">
-        <div class="section-title">🏏 ${title}</div>
-        <div class="innings-score-card">
-          <div>
-            <div class="team-name">${escapeHtml(item.battingTeam)}</div>
-            <div class="team-sub">Batting innings</div>
+    return `
+      <section class="innings-report">
+        <div class="innings-intro">
+          <div class="section-title">🏏 ${title}</div>
+          <div class="innings-score-card">
+            <div>
+              <div class="team-name">${escapeHtml(item.battingTeam)}</div>
+              <div class="team-sub">Batting innings</div>
+            </div>
+            <div class="score-box">${item.totalRuns}/${item.totalWicketsDown}</div>
           </div>
-          <div class="score-box">${item.totalRuns}/${item.totalWicketsDown}</div>
+          <div class="mini-grid">
+            <div class="mini-card"><span>📋 Overs</span><strong>${item.oversDisplay}</strong></div>
+            <div class="mini-card"><span>📈 CRR</span><strong>${item.crr}</strong></div>
+            <div class="mini-card"><span>➕ Extras</span><strong>${item.extras}</strong></div>
+            <div class="mini-card"><span>🤾 Bowling Team</span><strong>${escapeHtml(item.bowlingTeam)}</strong></div>
+          </div>
         </div>
-        <div class="mini-grid">
-          <div class="mini-card"><span>📋 Overs</span><strong>${item.oversDisplay}</strong></div>
-          <div class="mini-card"><span>📈 CRR</span><strong>${item.crr}</strong></div>
-          <div class="mini-card"><span>➕ Extras</span><strong>${item.extras}</strong></div>
-          <div class="mini-card"><span>🤾 Bowling Team</span><strong>${escapeHtml(item.bowlingTeam)}</strong></div>
-        </div>
-        ${batterTable(firstBatters)}
-        ${bowlerTable(firstBowlers)}
-        ${!needsContinuation ? extrasTable(item) : ""}
-        ${!needsContinuation ? fowTable(fallOfWickets) : ""}
-        ${!needsContinuation ? partnershipsTable(partnerships) : ""}
-        <div class="footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div>
+        <div class="report-block batting-block">${batterTable(batters)}</div>
+        <div class="report-block bowling-block">${bowlerTable(bowlers)}</div>
+        <div class="report-block extras-block">${extrasTable(item)}</div>
+        <div class="report-block fow-block">${fowTable(fallOfWickets)}</div>
+        <div class="report-block partnerships-block">${partnershipsTable(partnerships)}</div>
       </section>
     `;
-
-    if (!needsContinuation) {
-      return firstPage;
-    }
-
-    const continuationContents: string[] = [];
-
-    chunkItems(remainingBatters, 14).forEach((rows) => {
-      continuationContents.push(
-        batterTable(rows, "🏏 Batting Scorecard (Continued)"),
-      );
-    });
-
-    chunkItems(remainingBowlers, 12).forEach((rows) => {
-      continuationContents.push(
-        bowlerTable(rows, "🤾 Bowling Scorecard (Continued)"),
-      );
-    });
-
-    const fowChunks = chunkItems(fallOfWickets, 10);
-    const partnershipChunks = chunkItems(partnerships, 10);
-    const firstFowChunk = fowChunks.shift() ?? [];
-    const firstPartnershipChunk = partnershipChunks.shift() ?? [];
-
-    continuationContents.push(
-      `${extrasTable(item)}${fowTable(firstFowChunk)}${partnershipsTable(firstPartnershipChunk)}`,
-    );
-
-    fowChunks.forEach((rows) => {
-      continuationContents.push(
-        fowTable(rows, "🎯 Fall of Wickets (Continued)"),
-      );
-    });
-
-    partnershipChunks.forEach((rows) => {
-      continuationContents.push(
-        partnershipsTable(rows, "🤝 Partnerships (Continued)"),
-      );
-    });
-
-    return (
-      firstPage +
-      continuationContents
-        .filter((content) => content.trim().length > 0)
-        .map((content, index) => continuationPage(title, content, index + 1))
-        .join("")
-    );
   };
 
   const css = `
-@page { size: A4; margin: 0; }
+@page { size: A4; margin: 12mm 11mm 15mm; }
 * { box-sizing: border-box; }
-body {
+html, body {
 margin: 0;
 padding: 0;
-background: #F1F5F9;
+background: #FFFFFF;
 color: #0F172A;
 font-family: Arial, Helvetica, "Noto Color Emoji", "Apple Color Emoji", sans-serif;
+-webkit-print-color-adjust: exact;
+print-color-adjust: exact;
 }
-.page {
-width: 210mm;
-height: 297mm;
-padding: 18mm 11mm 16mm;
-box-sizing: border-box;
-position: relative;
-page-break-after: always;
-background: #FFFFFF;
-overflow: hidden;
-}
-.page:last-child { page-break-after: auto; }
-.page::before {
+body::before {
 content: "";
-position: absolute;
-top: 0;
-left: 0;
-right: 0;
+position: fixed;
+top: -12mm;
+left: -11mm;
+right: -11mm;
 height: 7mm;
 background: linear-gradient(90deg, #16A34A, #22C55E, #0F766E);
+z-index: 0;
 }
-.page::after {
+body::after {
 content: "";
-position: absolute;
-right: -38mm;
-bottom: -38mm;
+position: fixed;
+right: -43mm;
+bottom: -49mm;
 width: 92mm;
 height: 92mm;
 border-radius: 999px;
 background: rgba(34, 197, 94, 0.09);
+z-index: 0;
 }
-.innings-page { padding-top: 20mm; }
+.page {
+position: relative;
+min-height: 270mm;
+page-break-after: always;
+break-after: page;
+background: #FFFFFF;
+z-index: 1;
+}
+.page:last-child { page-break-after: auto; break-after: auto; }
+.innings-report {
+position: relative;
+z-index: 1;
+page-break-before: always;
+break-before: page;
+}
+.innings-report + .innings-report {
+page-break-before: always;
+break-before: page;
+}
+.innings-intro {
+break-inside: avoid;
+page-break-inside: avoid;
+margin-bottom: 10px;
+}
+.report-block {
+margin-top: 12px;
+break-inside: auto;
+page-break-inside: auto;
+}
+.print-footer {
+position: fixed;
+left: 0;
+right: 0;
+bottom: 1mm;
+height: 5mm;
+display: flex;
+align-items: flex-end;
+justify-content: center;
+text-align: center;
+font-size: 8px;
+line-height: 1;
+font-weight: 800;
+color: #64748B;
+background: #FFFFFF;
+z-index: 20;
+}
 
 .cover {
 color: #0F172A;
-padding-top: 12mm;
+padding-top: 0;
 background:
   radial-gradient(circle at 14% 18%, rgba(34,197,94,0.10), transparent 24%),
   radial-gradient(circle at 86% 20%, rgba(22,163,74,0.10), transparent 24%),
@@ -836,23 +797,28 @@ margin-top: 5px;
 h3 {
 color: #14532D;
 font-size: 15px;
-margin-top: 15px;
+margin-top: 0;
 margin-bottom: 7px;
 font-weight: 900;
+break-after: avoid;
+page-break-after: avoid;
 }
 table {
 width: 100%;
-page-break-inside: avoid;
-border-collapse: separate;
-border-spacing: 0;
+table-layout: fixed;
+break-inside: auto;
+page-break-inside: auto;
+border-collapse: collapse;
 background: white;
 border: 1px solid #E2E8F0;
-border-radius: 14px;
-overflow: hidden;
 box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
 }
 thead { display: table-header-group; }
-tr { page-break-inside: avoid; }
+tfoot { display: table-footer-group; }
+tr {
+break-inside: avoid;
+page-break-inside: avoid;
+}
 th {
 background: #0F172A;
 color: white;
@@ -874,10 +840,8 @@ tbody tr:nth-child(even) td { background: #F8FAFC; }
 tbody tr:last-child td { border-bottom: 0; }
 td strong { color: #14532D; font-weight: 900; }
 .footer {
-position: absolute;
-bottom: 7mm;
-left: 11mm;
-right: 11mm;
+display: none;
+position: static;
 text-align: center;
 color: #64748B;
 font-size: 9px;
@@ -887,5 +851,5 @@ z-index: 2;
 .cover .footer { color: #64748B; }
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"/><style>${css}</style></head><body><section class="page cover"><div class="cover-top"><div class="cover-title-center"><div class="brand">Cric<span>Score</span></div><div class="brand-subtitle">Cricket Scorecard App</div><div class="cover-title-line"></div><div class="main-cover-heading">${isFullMatch ? "Match Report" : "Innings Report"}</div><div class="title-ornament">◆ ◆ ◆</div></div></div><div class="cover-report-card"><div class="match-name">${escapeHtml(matchName)}</div><div class="cover-score-row"><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamA)}</div><div class="cover-score">${firstScoreText}</div><div class="cover-overs">(${firstOversText} Overs)</div></div><div class="cover-vs">VS</div><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamB)}</div><div class="cover-score">${secondScoreText}</div><div class="cover-overs">${secondInnings ? `(${secondOversText} Overs)` : "2nd innings pending"}</div></div></div><div class="result-box"><div class="label">${isFullMatch ? "Result" : "Status"}</div><div class="result">${escapeHtml(reportResult)}</div></div><div class="cover-grid"><div class="summary-card"><div class="summary-icon">🏆</div><div><span>Player of the Match</span><strong>${isFullMatch ? escapeHtml(playerOfMatch?.name || "-") : "After match"}</strong></div></div><div class="summary-card"><div class="summary-icon">🏏</div><div><span>Top Batter</span><strong>${allBatters[0] ? `${escapeHtml(allBatters[0].name)} — ${allBatters[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤾</div><div><span>Top Bowler</span><strong>${allBowlers[0] ? `${escapeHtml(allBowlers[0].name)} — ${allBowlers[0].wickets}/${allBowlers[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤝</div><div><span>Best Partnership</span><strong>${highestPartnership ? `${escapeHtml(highestPartnership.pair)} — ${highestPartnership.runs}` : "-"}</strong></div></div></div></div><div class="footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div></section>${firstInnings ? inningsPages(firstInnings, firstBatters, firstBowlers, "1st Innings") : ""}${secondInnings ? inningsPages(secondInnings, secondBatters, secondBowlers, "2nd Innings") : ""}</body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"/><style>${css}</style></head><body><div class="print-footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div><section class="page cover"><div class="cover-top"><div class="cover-title-center"><div class="brand">Cric<span>Score</span></div><div class="brand-subtitle">Cricket Scorecard App</div><div class="cover-title-line"></div><div class="main-cover-heading">${isFullMatch ? "Match Report" : "Innings Report"}</div><div class="title-ornament">◆ ◆ ◆</div></div></div><div class="cover-report-card"><div class="match-name">${escapeHtml(matchName)}</div><div class="cover-score-row"><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamA)}</div><div class="cover-score">${firstScoreText}</div><div class="cover-overs">(${firstOversText} Overs)</div></div><div class="cover-vs">VS</div><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamB)}</div><div class="cover-score">${secondScoreText}</div><div class="cover-overs">${secondInnings ? `(${secondOversText} Overs)` : "2nd innings pending"}</div></div></div><div class="result-box"><div class="label">${isFullMatch ? "Result" : "Status"}</div><div class="result">${escapeHtml(reportResult)}</div></div><div class="cover-grid"><div class="summary-card"><div class="summary-icon">🏆</div><div><span>Player of the Match</span><strong>${isFullMatch ? escapeHtml(playerOfMatch?.name || "-") : "After match"}</strong></div></div><div class="summary-card"><div class="summary-icon">🏏</div><div><span>Top Batter</span><strong>${allBatters[0] ? `${escapeHtml(allBatters[0].name)} — ${allBatters[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤾</div><div><span>Top Bowler</span><strong>${allBowlers[0] ? `${escapeHtml(allBowlers[0].name)} — ${allBowlers[0].wickets}/${allBowlers[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤝</div><div><span>Best Partnership</span><strong>${highestPartnership ? `${escapeHtml(highestPartnership.pair)} — ${highestPartnership.runs}` : "-"}</strong></div></div></div></div><div class="footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div></section>${firstInnings ? inningsPages(firstInnings, firstBatters, firstBowlers, "1st Innings") : ""}${secondInnings ? inningsPages(secondInnings, secondBatters, secondBowlers, "2nd Innings") : ""}</body></html>`;
 }

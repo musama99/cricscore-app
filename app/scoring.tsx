@@ -782,8 +782,11 @@ export default function ScoringScreen() {
     totalWicketsDown >= totalWickets;
 
   const requiresNextBowlerSelection = useMemo(() => {
+    const lastRecordedBall = balls[balls.length - 1];
+
     if (
-      balls.length === 0 ||
+      !lastRecordedBall ||
+      !lastRecordedBall.isLegal ||
       isMatchOver ||
       completedInningsSnapshot !== null ||
       legalBalls === 0 ||
@@ -795,9 +798,7 @@ export default function ScoringScreen() {
       return false;
     }
 
-    const previousOverBowler = balls[balls.length - 1]?.bowler
-      ?.trim()
-      .toLowerCase();
+    const previousOverBowler = lastRecordedBall.bowler.trim().toLowerCase();
     const activeBowler = currentBowler.trim().toLowerCase();
 
     return Boolean(previousOverBowler && previousOverBowler === activeBowler);

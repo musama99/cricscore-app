@@ -29,6 +29,8 @@ const THEME_BACKGROUNDS = {
   stadium: require("@/assets/images/posters/stadium-theme.png"),
   premium: require("@/assets/images/posters/premium-theme.png"),
   minimal: require("@/assets/images/posters/minimal-theme.png"),
+  nightArena: require("@/assets/images/posters/night-arena-theme.png"),
+  emerald: require("@/assets/images/posters/emerald-theme.png"),
 };
 
 type DeliveryType =
@@ -100,7 +102,14 @@ type BowlerStat = {
   wickets: number;
 };
 
-type PosterTheme = "stadium" | "premium" | "minimal";
+type PartnershipStat = {
+  pair: string;
+  runs: number;
+  balls: number;
+  team: string;
+};
+
+type PosterTheme = "stadium" | "premium" | "minimal" | "nightArena" | "emerald";
 
 type ThemeConfig = {
   key: PosterTheme;
@@ -164,7 +173,40 @@ const THEME_CONFIGS: Record<PosterTheme, ThemeConfig> = {
     buttonText: "#FFFFFF",
     overlay: "rgba(255,255,255,0.06)",
   },
+  nightArena: {
+    key: "nightArena",
+    label: "Night Arena",
+    accent: "#22D3EE",
+    accentDark: "#0369A1",
+    text: "#FFFFFF",
+    muted: "#BAE6FD",
+    card: "rgba(2,6,23,0.76)",
+    cardSoft: "rgba(15,23,42,0.86)",
+    border: "rgba(34,211,238,0.58)",
+    teamA: "#1D4ED8",
+    teamB: "#7E22CE",
+    buttonText: "#042F2E",
+    overlay: "rgba(2,6,23,0.34)",
+  },
+  emerald: {
+    key: "emerald",
+    label: "Emerald",
+    accent: "#10B981",
+    accentDark: "#047857",
+    text: "#052E16",
+    muted: "#365314",
+    card: "rgba(255,255,255,0.9)",
+    cardSoft: "rgba(236,253,245,0.94)",
+    border: "rgba(5,150,105,0.3)",
+    teamA: "#047857",
+    teamB: "#0F766E",
+    buttonText: "#FFFFFF",
+    overlay: "rgba(236,253,245,0.16)",
+  },
 };
+
+const isLightPosterTheme = (key: PosterTheme) =>
+  key === "minimal" || key === "emerald";
 
 const parseSnapshot = (value: unknown): InningsSnapshot | null => {
   try {
@@ -314,6 +356,44 @@ const getBowlingStats = (innings: InningsSnapshot | null): BowlerStat[] => {
   return Object.values(stats);
 };
 
+const getHighestPartnership = (
+  inningsList: (InningsSnapshot | null)[],
+): PartnershipStat | null => {
+  let best: PartnershipStat | null = null;
+
+  inningsList.forEach((innings) => {
+    if (!innings) return;
+
+    const partnerships: Record<string, PartnershipStat> = {};
+
+    innings.balls.forEach((ball) => {
+      if (!ball.striker || !ball.nonStriker) return;
+
+      const pair = [ball.striker, ball.nonStriker].sort().join(" + ");
+
+      if (!partnerships[pair]) {
+        partnerships[pair] = {
+          pair,
+          runs: 0,
+          balls: 0,
+          team: innings.battingTeam,
+        };
+      }
+
+      partnerships[pair].runs += ball.teamRuns;
+      if (ball.isLegal) partnerships[pair].balls += 1;
+    });
+
+    Object.values(partnerships).forEach((partnership) => {
+      if (!best || partnership.runs > best.runs) {
+        best = partnership;
+      }
+    });
+  });
+
+  return best;
+};
+
 const getPlayerOfMatch = (batters: BatterStat[], bowlers: BowlerStat[]) => {
   const topBatter = [...batters].sort((a, b) => b.runs - a.runs)[0];
   const topBowler = [...bowlers].sort(
@@ -404,6 +484,14 @@ export default function MatchPosterScreen() {
   const playerOfMatch = useMemo(
     () => getPlayerOfMatch(allBatters, allBowlers),
     [allBatters, allBowlers],
+  );
+
+  const topBatter = allBatters[0] || null;
+  const topBowler = allBowlers[0] || null;
+
+  const highestPartnership = useMemo(
+    () => getHighestPartnership([firstInnings, secondInnings]),
+    [firstInnings, secondInnings],
   );
 
   const posterWidth = Math.min(Math.max(width - 28, 280), 430);
@@ -581,6 +669,33 @@ export default function MatchPosterScreen() {
   const teamOneShort = shortTeamName(firstInnings.battingTeam);
   const teamTwoShort = shortTeamName(secondInnings.battingTeam);
 
+  const summaryStatCards = [
+    {
+      icon: "🏆",
+      label: "PLAYER OF THE MATCH",
+      value: playerOfMatch.name,
+    },
+    {
+      icon: "🏏",
+      label: "TOP BATTER",
+      value: topBatter ? `${topBatter.name} — ${topBatter.runs}` : "—",
+    },
+    {
+      icon: "🤾",
+      label: "TOP BOWLER",
+      value: topBowler
+        ? `${topBowler.name} — ${topBowler.wickets}/${topBowler.runs}`
+        : "—",
+    },
+    {
+      icon: "🤝",
+      label: "BEST PARTNERSHIP",
+      value: highestPartnership
+        ? `${highestPartnership.pair} — ${highestPartnership.runs}`
+        : "—",
+    },
+  ];
+
   const renderBrand = (config: ThemeConfig, compact = false) => (
     <View style={styles.brandWrap}>
       <View
@@ -588,10 +703,9 @@ export default function MatchPosterScreen() {
           styles.logoGlow,
           {
             borderColor: config.accent,
-            backgroundColor:
-              config.key === "minimal"
-                ? "rgba(255,255,255,0.84)"
-                : "rgba(2,6,23,0.42)",
+            backgroundColor: isLightPosterTheme(config.key)
+              ? "rgba(255,255,255,0.84)"
+              : "rgba(2,6,23,0.42)",
           },
           compact && styles.logoGlowCompact,
         ]}
@@ -625,7 +739,9 @@ export default function MatchPosterScreen() {
         compact && styles.playerAvatarCompact,
         {
           borderColor: config.accent,
-          backgroundColor: config.key === "minimal" ? "#E2E8F0" : "#111827",
+          backgroundColor: isLightPosterTheme(config.key)
+            ? "#E2E8F0"
+            : "#111827",
         },
       ]}
     >
@@ -633,14 +749,22 @@ export default function MatchPosterScreen() {
         style={[
           styles.avatarHead,
           compact && styles.avatarHeadCompact,
-          { backgroundColor: config.key === "minimal" ? "#94A3B8" : "#A3A3A3" },
+          {
+            backgroundColor: isLightPosterTheme(config.key)
+              ? "#94A3B8"
+              : "#A3A3A3",
+          },
         ]}
       />
       <View
         style={[
           styles.avatarBody,
           compact && styles.avatarBodyCompact,
-          { backgroundColor: config.key === "minimal" ? "#CBD5E1" : "#737373" },
+          {
+            backgroundColor: isLightPosterTheme(config.key)
+              ? "#CBD5E1"
+              : "#737373",
+          },
         ]}
       />
     </View>
@@ -659,8 +783,9 @@ export default function MatchPosterScreen() {
           styles.teamBadge,
           {
             backgroundColor: side === "left" ? config.teamA : config.teamB,
-            borderColor:
-              config.key === "minimal" ? config.border : config.accent,
+            borderColor: isLightPosterTheme(config.key)
+              ? config.border
+              : config.accent,
           },
         ]}
       >
@@ -691,11 +816,8 @@ export default function MatchPosterScreen() {
     </View>
   );
 
-  const renderWinnerLine = (
-    config: ThemeConfig,
-    style: "stadium" | "premium" | "minimal",
-  ) => {
-    if (style === "minimal") {
+  const renderWinnerLine = (config: ThemeConfig, style: PosterTheme) => {
+    if (style === "minimal" || style === "emerald") {
       return (
         <View style={styles.minimalWinnerArea}>
           {result.winner ? (
@@ -727,7 +849,7 @@ export default function MatchPosterScreen() {
       );
     }
 
-    if (style === "premium") {
+    if (style === "premium" || style === "nightArena") {
       return (
         <View style={styles.premiumResultBlock}>
           {result.winner ? (
@@ -796,85 +918,83 @@ export default function MatchPosterScreen() {
     );
   };
 
-  const renderPomCard = (
-    config: ThemeConfig,
-    variant: "stadium" | "premium" | "minimal",
-  ) => (
-    <View
-      style={[
-        styles.pomCard,
-        variant === "stadium" && styles.stadiumPomCard,
-        variant === "premium" && styles.premiumPomCard,
-        variant === "minimal" && styles.minimalPomCard,
-        {
-          backgroundColor:
-            variant === "minimal" ? config.card : config.cardSoft,
-          borderColor: config.border,
-        },
-      ]}
-    >
-      <Text
-        style={[
-          styles.pomLabel,
-          { color: variant === "minimal" ? config.accentDark : config.accent },
-        ]}
-        numberOfLines={1}
-      >
-        ★ PLAYER OF THE MATCH ★
-      </Text>
+  const renderPomCard = (config: ThemeConfig, variant: PosterTheme) => {
+    const lightVariant = variant === "minimal" || variant === "emerald";
+    const compactVariant = variant === "stadium" || variant === "nightArena";
+
+    return (
       <View
-        style={[styles.pomRow, variant === "stadium" && styles.stadiumPomRow]}
+        style={[
+          styles.pomCard,
+          compactVariant && styles.stadiumPomCard,
+          variant === "premium" && styles.premiumPomCard,
+          lightVariant && styles.minimalPomCard,
+          {
+            backgroundColor: lightVariant ? config.card : config.cardSoft,
+            borderColor: config.border,
+          },
+        ]}
       >
-        {renderPlayerAvatar(config, variant === "stadium")}
-        <View style={styles.pomInfo}>
-          <Text
-            style={[
-              styles.pomName,
-              variant === "stadium" && styles.stadiumPomName,
-              { color: config.text },
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.55}
-          >
-            {playerOfMatch.name.toUpperCase()}
-          </Text>
-          <Text
-            style={[
-              styles.pomDetail,
-              variant === "stadium" && styles.stadiumPomDetail,
-              { color: config.accent },
-            ]}
-            numberOfLines={1}
-          >
-            {playerOfMatch.detail}
-          </Text>
-          <Text
-            style={[
-              styles.pomSub,
-              variant === "stadium" && styles.stadiumPomSub,
-              { color: config.text },
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.55}
-          >
-            {playerOfMatch.subDetail.toUpperCase()}
-          </Text>
+        <Text
+          style={[
+            styles.pomLabel,
+            { color: lightVariant ? config.accentDark : config.accent },
+          ]}
+          numberOfLines={1}
+        >
+          ★ PLAYER OF THE MATCH ★
+        </Text>
+        <View style={[styles.pomRow, compactVariant && styles.stadiumPomRow]}>
+          {renderPlayerAvatar(config, compactVariant)}
+          <View style={styles.pomInfo}>
+            <Text
+              style={[
+                styles.pomName,
+                compactVariant && styles.stadiumPomName,
+                { color: config.text },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {playerOfMatch.name.toUpperCase()}
+            </Text>
+            <Text
+              style={[
+                styles.pomDetail,
+                compactVariant && styles.stadiumPomDetail,
+                { color: config.accent },
+              ]}
+              numberOfLines={1}
+            >
+              {playerOfMatch.detail}
+            </Text>
+            <Text
+              style={[
+                styles.pomSub,
+                compactVariant && styles.stadiumPomSub,
+                { color: config.text },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {playerOfMatch.subDetail.toUpperCase()}
+            </Text>
+          </View>
         </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   const renderFooter = (config: ThemeConfig) => (
     <View
       style={[
         styles.footerStrip,
         {
-          backgroundColor:
-            config.key === "minimal"
-              ? "rgba(255,255,255,0.78)"
-              : "rgba(2,6,23,0.72)",
+          backgroundColor: isLightPosterTheme(config.key)
+            ? "rgba(255,255,255,0.78)"
+            : "rgba(2,6,23,0.72)",
         },
       ]}
     >
@@ -897,54 +1017,200 @@ export default function MatchPosterScreen() {
       <View
         style={[styles.posterOverlay, { backgroundColor: config.overlay }]}
       />
-      <View style={styles.stadiumContent}>
-        {renderBrand(config)}
-        <View
-          style={[
-            styles.matchTypeBadge,
-            { backgroundColor: "rgba(63,125,20,0.92)" },
-          ]}
-        >
-          <Text style={styles.matchTypeText} numberOfLines={1}>
-            {matchType.toUpperCase()}
+
+      <View style={styles.stadiumProContent}>
+        <View style={styles.stadiumProBrandWrap}>
+          <Text style={[styles.stadiumProBrand, { color: config.accent }]}>
+            CRIC<Text style={{ color: config.text }}>SCORE</Text>
+          </Text>
+          <Text style={[styles.stadiumProBrandSub, { color: config.muted }]}>
+            CRICKET SCORECARD APP
           </Text>
         </View>
+
         <Text
-          style={[styles.fullTimeText, { color: config.text }]}
+          style={[styles.stadiumProTitle, { color: config.text }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.62}
+        >
+          MATCH SUMMARY
+        </Text>
+
+        <View style={styles.stadiumProTitleDots}>
+          <View
+            style={[styles.stadiumProDot, { backgroundColor: config.accent }]}
+          />
+          <View
+            style={[styles.stadiumProDot, { backgroundColor: config.accent }]}
+          />
+          <View
+            style={[styles.stadiumProDot, { backgroundColor: config.accent }]}
+          />
+        </View>
+
+        <Text
+          style={[styles.stadiumProMatchName, { color: config.muted }]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.55}
         >
           {matchName}
         </Text>
-        <View style={styles.scoreRow}>
-          {renderScoreSide(
-            firstInnings.battingTeam,
-            scoreOne,
-            firstInnings.oversDisplay,
-            "left",
-            config,
-          )}
-          <View style={styles.vsPill}>
-            <Text style={[styles.vsText, { color: config.text }]}>VS</Text>
+
+        <View style={styles.stadiumProScoreRow}>
+          <View style={styles.stadiumProTeamSide}>
+            <View
+              style={[
+                styles.stadiumProShield,
+                {
+                  backgroundColor: config.teamA,
+                  borderColor: "#60A5FA",
+                },
+              ]}
+            >
+              <Text style={styles.stadiumProShieldInitial}>
+                {getInitial(firstInnings.battingTeam)}
+              </Text>
+            </View>
+            <Text
+              style={[styles.stadiumProTeamName, { color: config.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {teamOneShort.toUpperCase()}
+            </Text>
+            <Text
+              style={[styles.stadiumProScore, { color: config.accent }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {scoreOne}
+            </Text>
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
+              ({firstInnings.oversDisplay} overs)
+            </Text>
           </View>
-          {renderScoreSide(
-            secondInnings.battingTeam,
-            scoreTwo,
-            secondInnings.oversDisplay,
-            "right",
-            config,
-          )}
+
+          <View
+            style={[
+              styles.stadiumProVs,
+              {
+                backgroundColor: "rgba(2,6,23,0.72)",
+                borderColor: config.accent,
+              },
+            ]}
+          >
+            <Text style={[styles.stadiumProVsText, { color: config.accent }]}>
+              VS
+            </Text>
+          </View>
+
+          <View style={styles.stadiumProTeamSide}>
+            <View
+              style={[
+                styles.stadiumProShield,
+                {
+                  backgroundColor: config.teamB,
+                  borderColor: "#F87171",
+                },
+              ]}
+            >
+              <Text style={styles.stadiumProShieldInitial}>
+                {getInitial(secondInnings.battingTeam)}
+              </Text>
+            </View>
+            <Text
+              style={[styles.stadiumProTeamName, { color: config.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {teamTwoShort.toUpperCase()}
+            </Text>
+            <Text
+              style={[styles.stadiumProScore, { color: config.accent }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {scoreTwo}
+            </Text>
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
+              ({secondInnings.oversDisplay} overs)
+            </Text>
+          </View>
         </View>
-        {renderWinnerLine(config, "stadium")}
-        {renderPomCard(config, "stadium")}
+
+        <View
+          style={[
+            styles.stadiumProResult,
+            {
+              backgroundColor: "rgba(3,38,32,0.9)",
+              borderColor: config.accent,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.stadiumProResultLabel, { color: config.accent }]}
+          >
+            RESULT
+          </Text>
+          <Text
+            style={[styles.stadiumProResultText, { color: config.text }]}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+          >
+            {result.full}
+          </Text>
+        </View>
+
+        <View style={styles.stadiumProStatsGrid}>
+          {summaryStatCards.map((item) => (
+            <View
+              key={item.label}
+              style={[
+                styles.stadiumProStatCard,
+                {
+                  backgroundColor: "rgba(2,22,35,0.84)",
+                  borderColor: "rgba(34,197,94,0.46)",
+                },
+              ]}
+            >
+              <Text style={styles.stadiumProStatIcon}>{item.icon}</Text>
+              <View style={styles.stadiumProStatTextWrap}>
+                <Text
+                  style={[styles.stadiumProStatLabel, { color: config.accent }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {item.label}
+                </Text>
+                <Text
+                  style={[styles.stadiumProStatValue, { color: config.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.52}
+                >
+                  {item.value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
         <Text
-          style={[styles.posterDate, { color: config.text }]}
+          style={[styles.posterDate, { color: config.muted }]}
           numberOfLines={1}
         >
           Generated: {posterDate}
         </Text>
       </View>
+
       {renderFooter(config)}
     </ImageBackground>
   );
@@ -959,106 +1225,226 @@ export default function MatchPosterScreen() {
       <View
         style={[styles.posterOverlay, { backgroundColor: config.overlay }]}
       />
-      <View style={styles.premiumContent}>
-        {renderBrand(config, true)}
-        <View
-          style={[
-            styles.matchTypeBadge,
-            styles.premiumMatchBadge,
-            { backgroundColor: config.accent },
-          ]}
-        >
-          <Text
-            style={[styles.matchTypeText, { color: "#111827" }]}
-            numberOfLines={1}
-          >
-            {matchType.toUpperCase()}
+
+      <View style={styles.premiumProContent}>
+        <View style={styles.premiumProBrandWrap}>
+          <Text style={[styles.premiumProBrand, { color: config.accent }]}>
+            CRICSCORE
+          </Text>
+          <Text style={[styles.premiumProBrandSub, { color: config.muted }]}>
+            CRICKET SCORECARD APP
           </Text>
         </View>
+
         <Text
-          style={[styles.fullTimePremium, { color: config.accent }]}
+          style={[styles.premiumProTitle, { color: config.accent }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.62}
+        >
+          MATCH SUMMARY
+        </Text>
+
+        <View style={styles.premiumProTitleDivider}>
+          <View
+            style={[styles.premiumProLine, { backgroundColor: config.accent }]}
+          />
+          <Text style={[styles.premiumProStars, { color: config.accent }]}>
+            ★ ★ ★
+          </Text>
+          <View
+            style={[styles.premiumProLine, { backgroundColor: config.accent }]}
+          />
+        </View>
+
+        <Text
+          style={[styles.premiumProMatchName, { color: config.muted }]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.55}
         >
           {matchName}
         </Text>
-        <View
-          style={[
-            styles.premiumScoreCard,
-            { backgroundColor: config.card, borderColor: config.border },
-          ]}
-        >
-          <View style={styles.premiumTeamsRow}>
-            <View style={styles.premiumTeamSide}>
-              <Text
-                style={[styles.premiumTeamName, { color: config.accent }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
-              >
-                {teamOneShort.toUpperCase()}
-              </Text>
-              <Text
-                style={[styles.premiumScore, { color: config.text }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
-              >
-                {scoreOne}
-              </Text>
-              <Text
-                style={[styles.posterOvers, { color: config.muted }]}
-                numberOfLines={1}
-              >
-                ({firstInnings.oversDisplay} overs)
-              </Text>
-            </View>
+
+        <View style={styles.premiumProScoreRow}>
+          <View
+            style={[
+              styles.premiumProTeamCard,
+              {
+                backgroundColor: "rgba(0,0,0,0.58)",
+                borderColor: config.border,
+              },
+            ]}
+          >
             <View
-              style={[styles.premiumVsCircle, { borderColor: config.accent }]}
+              style={[
+                styles.premiumProShield,
+                {
+                  backgroundColor: "#1F2937",
+                  borderColor: config.accent,
+                },
+              ]}
             >
               <Text
-                style={[styles.premiumVsText, { color: config.accent }]}
-                numberOfLines={1}
+                style={[
+                  styles.premiumProShieldInitial,
+                  { color: config.accent },
+                ]}
               >
-                VS
+                {getInitial(firstInnings.battingTeam)}
               </Text>
             </View>
-            <View style={styles.premiumTeamSide}>
+            <Text
+              style={[styles.premiumProTeamName, { color: config.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {teamOneShort.toUpperCase()}
+            </Text>
+            <Text
+              style={[styles.premiumProScore, { color: config.accent }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {scoreOne}
+            </Text>
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
+              ({firstInnings.oversDisplay} overs)
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.premiumProVs,
+              {
+                backgroundColor: "rgba(0,0,0,0.72)",
+                borderColor: config.accent,
+              },
+            ]}
+          >
+            <Text style={[styles.premiumProVsText, { color: config.accent }]}>
+              VS
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.premiumProTeamCard,
+              {
+                backgroundColor: "rgba(0,0,0,0.58)",
+                borderColor: config.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.premiumProShield,
+                {
+                  backgroundColor: "#7F1D1D",
+                  borderColor: config.accent,
+                },
+              ]}
+            >
               <Text
-                style={[styles.premiumTeamName, { color: config.accent }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
+                style={[
+                  styles.premiumProShieldInitial,
+                  { color: config.accent },
+                ]}
               >
-                {teamTwoShort.toUpperCase()}
-              </Text>
-              <Text
-                style={[styles.premiumScore, { color: config.text }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
-              >
-                {scoreTwo}
-              </Text>
-              <Text
-                style={[styles.posterOvers, { color: config.muted }]}
-                numberOfLines={1}
-              >
-                ({secondInnings.oversDisplay} overs)
+                {getInitial(secondInnings.battingTeam)}
               </Text>
             </View>
+            <Text
+              style={[styles.premiumProTeamName, { color: config.text }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {teamTwoShort.toUpperCase()}
+            </Text>
+            <Text
+              style={[styles.premiumProScore, { color: config.accent }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {scoreTwo}
+            </Text>
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
+              ({secondInnings.oversDisplay} overs)
+            </Text>
           </View>
         </View>
-        {renderWinnerLine(config, "premium")}
-        {renderPomCard(config, "premium")}
+
+        <View
+          style={[
+            styles.premiumProResult,
+            {
+              backgroundColor: "rgba(0,0,0,0.72)",
+              borderColor: config.accent,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.premiumProResultLabel, { color: config.accent }]}
+          >
+            RESULT
+          </Text>
+          <Text
+            style={[styles.premiumProResultText, { color: config.text }]}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+          >
+            {result.full}
+          </Text>
+        </View>
+
+        <View style={styles.premiumProStatsGrid}>
+          {summaryStatCards.map((item) => (
+            <View
+              key={item.label}
+              style={[
+                styles.premiumProStatCard,
+                {
+                  backgroundColor: "rgba(0,0,0,0.66)",
+                  borderColor: "rgba(251,191,36,0.48)",
+                },
+              ]}
+            >
+              <Text style={styles.premiumProStatIcon}>{item.icon}</Text>
+              <View style={styles.premiumProStatTextWrap}>
+                <Text
+                  style={[styles.premiumProStatLabel, { color: config.accent }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {item.label}
+                </Text>
+                <Text
+                  style={[styles.premiumProStatValue, { color: config.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.52}
+                >
+                  {item.value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
         <Text
-          style={[styles.posterDate, { color: config.text }]}
+          style={[styles.posterDate, { color: config.muted }]}
           numberOfLines={1}
         >
           Generated: {posterDate}
         </Text>
       </View>
+
       {renderFooter(config)}
     </ImageBackground>
   );
@@ -1073,35 +1459,78 @@ export default function MatchPosterScreen() {
       <View
         style={[styles.posterOverlay, { backgroundColor: config.overlay }]}
       />
-      <View style={styles.minimalContent}>
-        {renderBrand(config, true)}
-        <View
-          style={[
-            styles.matchTypeBadge,
-            { backgroundColor: config.accentDark },
-          ]}
-        >
-          <Text style={styles.matchTypeText} numberOfLines={1}>
-            {matchType.toUpperCase()}
+
+      <View style={styles.minimalProContent}>
+        <View style={styles.minimalProBrandWrap}>
+          <Text style={[styles.minimalProBrand, { color: config.accentDark }]}>
+            CRICSCORE
+          </Text>
+          <Text style={[styles.minimalProBrandSub, { color: config.muted }]}>
+            CRICKET SCORECARD APP
           </Text>
         </View>
+
         <Text
-          style={[styles.fullTimeMinimal, { color: config.accentDark }]}
+          style={[styles.minimalProTitle, { color: config.text }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.62}
+        >
+          MATCH SUMMARY
+        </Text>
+
+        <View style={styles.minimalProTitleDots}>
+          <View
+            style={[
+              styles.minimalProDot,
+              { backgroundColor: config.accentDark },
+            ]}
+          />
+          <View
+            style={[
+              styles.minimalProDot,
+              { backgroundColor: config.accentDark },
+            ]}
+          />
+          <View
+            style={[
+              styles.minimalProDot,
+              { backgroundColor: config.accentDark },
+            ]}
+          />
+        </View>
+
+        <Text
+          style={[styles.minimalProMatchName, { color: config.muted }]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.55}
         >
           {matchName}
         </Text>
-        <View style={styles.minimalScoreGrid}>
+
+        <View style={styles.minimalProScoreRow}>
           <View
             style={[
-              styles.minimalTeamCard,
-              { borderColor: config.border, backgroundColor: config.card },
+              styles.minimalProTeamCard,
+              { backgroundColor: config.card, borderColor: config.border },
             ]}
           >
+            <View
+              style={[
+                styles.minimalProShield,
+                {
+                  backgroundColor: config.teamA,
+                  borderColor: "#93C5FD",
+                },
+              ]}
+            >
+              <Text style={styles.minimalProShieldInitial}>
+                {getInitial(firstInnings.battingTeam)}
+              </Text>
+            </View>
             <Text
-              style={[styles.minimalTeamName, { color: config.teamA }]}
+              style={[styles.minimalProTeamName, { color: config.teamA }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.55}
@@ -1109,35 +1538,52 @@ export default function MatchPosterScreen() {
               {teamOneShort.toUpperCase()}
             </Text>
             <Text
-              style={[styles.minimalScore, { color: config.text }]}
+              style={[styles.minimalProScore, { color: config.accentDark }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.55}
             >
               {scoreOne}
             </Text>
-            <Text
-              style={[styles.posterOvers, { color: config.muted }]}
-              numberOfLines={1}
-            >
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
               ({firstInnings.oversDisplay} overs)
             </Text>
           </View>
-          <View
-            style={[styles.minimalVsCircle, { borderColor: config.border }]}
-          >
-            <Text style={[styles.minimalVs, { color: config.accentDark }]}>
-              VS
-            </Text>
-          </View>
+
           <View
             style={[
-              styles.minimalTeamCard,
-              { borderColor: config.border, backgroundColor: config.card },
+              styles.minimalProVs,
+              { backgroundColor: "#FFFFFF", borderColor: config.border },
             ]}
           >
             <Text
-              style={[styles.minimalTeamName, { color: config.teamB }]}
+              style={[styles.minimalProVsText, { color: config.accentDark }]}
+            >
+              VS
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.minimalProTeamCard,
+              { backgroundColor: config.card, borderColor: config.border },
+            ]}
+          >
+            <View
+              style={[
+                styles.minimalProShield,
+                {
+                  backgroundColor: config.teamB,
+                  borderColor: "#FCA5A5",
+                },
+              ]}
+            >
+              <Text style={styles.minimalProShieldInitial}>
+                {getInitial(secondInnings.battingTeam)}
+              </Text>
+            </View>
+            <Text
+              style={[styles.minimalProTeamName, { color: config.teamB }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.55}
@@ -1145,30 +1591,593 @@ export default function MatchPosterScreen() {
               {teamTwoShort.toUpperCase()}
             </Text>
             <Text
-              style={[styles.minimalScore, { color: config.text }]}
+              style={[styles.minimalProScore, { color: config.accentDark }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.55}
             >
               {scoreTwo}
             </Text>
-            <Text
-              style={[styles.posterOvers, { color: config.muted }]}
-              numberOfLines={1}
-            >
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
               ({secondInnings.oversDisplay} overs)
             </Text>
           </View>
         </View>
-        {renderWinnerLine(config, "minimal")}
-        {renderPomCard(config, "minimal")}
+
+        <View
+          style={[
+            styles.minimalProResult,
+            { backgroundColor: config.accentDark },
+          ]}
+        >
+          <Text style={styles.minimalProResultLabel}>RESULT</Text>
+          <Text
+            style={styles.minimalProResultText}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+          >
+            {result.full}
+          </Text>
+        </View>
+
+        <View style={styles.minimalProStatsGrid}>
+          {summaryStatCards.map((item) => (
+            <View
+              key={item.label}
+              style={[
+                styles.minimalProStatCard,
+                { backgroundColor: config.card, borderColor: config.border },
+              ]}
+            >
+              <Text style={styles.minimalProStatIcon}>{item.icon}</Text>
+              <View style={styles.minimalProStatTextWrap}>
+                <Text
+                  style={[
+                    styles.minimalProStatLabel,
+                    { color: config.accentDark },
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {item.label}
+                </Text>
+                <Text
+                  style={[styles.minimalProStatValue, { color: config.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.52}
+                >
+                  {item.value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
         <Text
-          style={[styles.posterDate, { color: config.text }]}
+          style={[styles.posterDate, { color: config.muted }]}
           numberOfLines={1}
         >
           Generated: {posterDate}
         </Text>
       </View>
+
+      {renderFooter(config)}
+    </ImageBackground>
+  );
+
+  const renderNightArenaPoster = (config: ThemeConfig) => {
+    const statCards = [
+      {
+        icon: "🏆",
+        label: "PLAYER OF THE MATCH",
+        value: playerOfMatch.name,
+        iconColor: "#A78BFA",
+      },
+      {
+        icon: "🏏",
+        label: "TOP BATTER",
+        value: topBatter ? `${topBatter.name} — ${topBatter.runs}` : "—",
+        iconColor: "#8B5CF6",
+      },
+      {
+        icon: "🤾",
+        label: "TOP BOWLER",
+        value: topBowler
+          ? `${topBowler.name} — ${topBowler.wickets}/${topBowler.runs}`
+          : "—",
+        iconColor: "#C084FC",
+      },
+      {
+        icon: "🤝",
+        label: "BEST PARTNERSHIP",
+        value: highestPartnership
+          ? `${highestPartnership.pair} — ${highestPartnership.runs}`
+          : "—",
+        iconColor: "#F0ABFC",
+      },
+    ];
+
+    const renderShield = (
+      name: string,
+      teamColor: string,
+      borderColor: string,
+    ) => (
+      <View style={styles.nightArenaShieldWrap}>
+        <View
+          style={[
+            styles.nightArenaShieldTop,
+            {
+              backgroundColor: teamColor,
+              borderColor,
+              shadowColor: borderColor,
+            },
+          ]}
+        >
+          <View style={styles.nightArenaShieldInner}>
+            <Text style={styles.nightArenaShieldInitial}>
+              {getInitial(name)}
+            </Text>
+          </View>
+        </View>
+        <View
+          style={[styles.nightArenaShieldPoint, { borderTopColor: teamColor }]}
+        />
+      </View>
+    );
+
+    return (
+      <ImageBackground
+        source={THEME_BACKGROUNDS.nightArena}
+        resizeMode="cover"
+        style={styles.poster}
+        imageStyle={styles.posterBgImage}
+      >
+        <View
+          style={[styles.posterOverlay, { backgroundColor: config.overlay }]}
+        />
+
+        <View style={styles.nightArenaContent}>
+          <View style={styles.nightArenaBrandWrap}>
+            <Text style={styles.nightArenaBrand}>
+              CRIC<Text style={{ color: config.text }}>SCORE</Text>
+            </Text>
+            <Text style={[styles.nightArenaBrandSub, { color: config.muted }]}>
+              CRICKET SCORECARD APP
+            </Text>
+          </View>
+
+          <Text
+            style={[styles.nightArenaTitle, { color: config.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
+          >
+            MATCH SUMMARY
+          </Text>
+
+          <View style={styles.nightArenaTitleDivider}>
+            <View
+              style={[
+                styles.nightArenaDividerLine,
+                { backgroundColor: config.accent },
+              ]}
+            />
+            <Text style={[styles.nightArenaStars, { color: config.accent }]}>
+              ★ ★ ★
+            </Text>
+            <View
+              style={[
+                styles.nightArenaDividerLine,
+                { backgroundColor: config.accent },
+              ]}
+            />
+          </View>
+
+          <Text
+            style={[styles.nightArenaMatchName, { color: config.muted }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+          >
+            {matchName}
+          </Text>
+
+          <View
+            style={[
+              styles.nightArenaScoreBoard,
+              {
+                backgroundColor: config.card,
+                borderColor: config.border,
+                shadowColor: config.accent,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.nightArenaBoardGlow,
+                {
+                  borderTopColor: config.accent,
+                  borderLeftColor: config.accent,
+                },
+              ]}
+            />
+
+            <View style={styles.nightArenaTeamSide}>
+              {renderShield(
+                firstInnings.battingTeam,
+                config.teamA,
+                config.accent,
+              )}
+              <Text
+                style={[styles.nightArenaTeamName, { color: config.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.55}
+              >
+                {teamOneShort.toUpperCase()}
+              </Text>
+              <Text
+                style={[styles.nightArenaScore, { color: config.accent }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.55}
+              >
+                {scoreOne}
+              </Text>
+              <Text style={[styles.posterOvers, { color: config.muted }]}>
+                ({firstInnings.oversDisplay} overs)
+              </Text>
+            </View>
+
+            <View style={styles.nightArenaCenterColumn}>
+              <View
+                style={[
+                  styles.nightArenaVerticalLine,
+                  { backgroundColor: config.border },
+                ]}
+              />
+              <View
+                style={[
+                  styles.nightArenaVsBadge,
+                  {
+                    backgroundColor: config.cardSoft,
+                    borderColor: config.accent,
+                    shadowColor: config.accent,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.nightArenaVsText, { color: config.accent }]}
+                >
+                  VS
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.nightArenaVerticalLine,
+                  { backgroundColor: config.border },
+                ]}
+              />
+            </View>
+
+            <View style={styles.nightArenaTeamSide}>
+              {renderShield(secondInnings.battingTeam, config.teamB, "#C084FC")}
+              <Text
+                style={[styles.nightArenaTeamName, { color: config.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.55}
+              >
+                {teamTwoShort.toUpperCase()}
+              </Text>
+              <Text
+                style={[styles.nightArenaScore, { color: config.accent }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.55}
+              >
+                {scoreTwo}
+              </Text>
+              <Text style={[styles.posterOvers, { color: config.muted }]}>
+                ({secondInnings.oversDisplay} overs)
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.nightArenaResultCard,
+              {
+                backgroundColor: config.cardSoft,
+                borderColor: config.border,
+                shadowColor: config.accent,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.nightArenaResultLabel, { color: config.accent }]}
+            >
+              ── RESULT ──
+            </Text>
+            <Text
+              style={[styles.nightArenaResultText, { color: config.text }]}
+              numberOfLines={2}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {result.full}
+            </Text>
+          </View>
+
+          <View style={styles.nightArenaStatsGrid}>
+            {statCards.map((item) => (
+              <View
+                key={item.label}
+                style={[
+                  styles.nightArenaStatCard,
+                  {
+                    backgroundColor: config.cardSoft,
+                    borderColor: config.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.nightArenaStatIcon, { color: item.iconColor }]}
+                >
+                  {item.icon}
+                </Text>
+                <View style={styles.nightArenaStatTextWrap}>
+                  <Text
+                    style={[
+                      styles.nightArenaStatLabel,
+                      { color: config.accent },
+                    ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.6}
+                  >
+                    {item.label}
+                  </Text>
+                  <Text
+                    style={[styles.nightArenaStatValue, { color: config.text }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.52}
+                  >
+                    {item.value}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+
+          <Text
+            style={[styles.posterDate, { color: config.muted }]}
+            numberOfLines={1}
+          >
+            Generated: {posterDate}
+          </Text>
+        </View>
+
+        {renderFooter(config)}
+      </ImageBackground>
+    );
+  };
+
+  const renderEmeraldPoster = (config: ThemeConfig) => (
+    <ImageBackground
+      source={THEME_BACKGROUNDS.emerald}
+      resizeMode="cover"
+      style={styles.poster}
+      imageStyle={styles.posterBgImage}
+    >
+      <View
+        style={[styles.posterOverlay, { backgroundColor: config.overlay }]}
+      />
+
+      <View style={styles.emeraldProContent}>
+        <View style={styles.emeraldProBrandWrap}>
+          <Text style={[styles.emeraldProBrand, { color: config.accentDark }]}>
+            CRICSCORE
+          </Text>
+          <Text style={[styles.emeraldProBrandSub, { color: config.muted }]}>
+            CRICKET SCORECARD APP
+          </Text>
+        </View>
+
+        <Text
+          style={[styles.emeraldProTitle, { color: config.text }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.62}
+        >
+          MATCH SUMMARY
+        </Text>
+
+        <View style={styles.emeraldProTitleDots}>
+          <View
+            style={[
+              styles.emeraldProDot,
+              { backgroundColor: config.accentDark },
+            ]}
+          />
+          <View
+            style={[
+              styles.emeraldProDot,
+              { backgroundColor: config.accentDark },
+            ]}
+          />
+          <View
+            style={[
+              styles.emeraldProDot,
+              { backgroundColor: config.accentDark },
+            ]}
+          />
+        </View>
+
+        <Text
+          style={[styles.emeraldProMatchName, { color: config.muted }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.55}
+        >
+          {matchName}
+        </Text>
+
+        <View style={styles.emeraldProScoreRow}>
+          <View style={styles.emeraldProTeamSide}>
+            <Text style={styles.emeraldProCrown}>♛</Text>
+            <View
+              style={[
+                styles.emeraldProCircleBadge,
+                {
+                  backgroundColor: config.teamA,
+                  borderColor: "#D4AF37",
+                },
+              ]}
+            >
+              <Text style={styles.emeraldProCircleInitial}>
+                {getInitial(firstInnings.battingTeam)}
+              </Text>
+            </View>
+            <Text
+              style={[styles.emeraldProTeamName, { color: config.teamA }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {teamOneShort.toUpperCase()}
+            </Text>
+            <Text
+              style={[styles.emeraldProScore, { color: config.accentDark }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {scoreOne}
+            </Text>
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
+              ({firstInnings.oversDisplay} overs)
+            </Text>
+          </View>
+
+          <View style={styles.emeraldProCenter}>
+            <View
+              style={[
+                styles.emeraldProVs,
+                { backgroundColor: config.accentDark },
+              ]}
+            >
+              <Text style={styles.emeraldProVsText}>VS</Text>
+            </View>
+          </View>
+
+          <View style={styles.emeraldProTeamSide}>
+            <Text style={styles.emeraldProCrown}>♛</Text>
+            <View
+              style={[
+                styles.emeraldProCircleBadge,
+                {
+                  backgroundColor: "#991B1B",
+                  borderColor: "#D4AF37",
+                },
+              ]}
+            >
+              <Text style={styles.emeraldProCircleInitial}>
+                {getInitial(secondInnings.battingTeam)}
+              </Text>
+            </View>
+            <Text
+              style={[styles.emeraldProTeamName, { color: "#991B1B" }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {teamTwoShort.toUpperCase()}
+            </Text>
+            <Text
+              style={[styles.emeraldProScore, { color: config.accentDark }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+            >
+              {scoreTwo}
+            </Text>
+            <Text style={[styles.posterOvers, { color: config.muted }]}>
+              ({secondInnings.oversDisplay} overs)
+            </Text>
+          </View>
+        </View>
+
+        <View
+          style={[
+            styles.emeraldProResult,
+            {
+              backgroundColor: config.accentDark,
+              borderColor: "#D4AF37",
+            },
+          ]}
+        >
+          <Text style={styles.emeraldProResultLabel}>★ RESULT ★</Text>
+          <Text
+            style={styles.emeraldProResultText}
+            numberOfLines={2}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+          >
+            {result.full}
+          </Text>
+        </View>
+
+        <View style={styles.emeraldProStatsGrid}>
+          {summaryStatCards.map((item) => (
+            <View
+              key={item.label}
+              style={[
+                styles.emeraldProStatCard,
+                {
+                  backgroundColor: "rgba(255,255,255,0.9)",
+                  borderColor: "rgba(4,120,87,0.34)",
+                },
+              ]}
+            >
+              <Text style={styles.emeraldProStatIcon}>{item.icon}</Text>
+              <View style={styles.emeraldProStatTextWrap}>
+                <Text
+                  style={[
+                    styles.emeraldProStatLabel,
+                    { color: config.accentDark },
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.6}
+                >
+                  {item.label}
+                </Text>
+                <Text
+                  style={[styles.emeraldProStatValue, { color: config.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.52}
+                >
+                  {item.value}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        <Text
+          style={[styles.posterDate, { color: config.muted }]}
+          numberOfLines={1}
+        >
+          Generated: {posterDate}
+        </Text>
+      </View>
+
       {renderFooter(config)}
     </ImageBackground>
   );
@@ -1176,6 +2185,8 @@ export default function MatchPosterScreen() {
   const renderPoster = (config: ThemeConfig) => {
     if (config.key === "premium") return renderPremiumPoster(config);
     if (config.key === "minimal") return renderMinimalPoster(config);
+    if (config.key === "nightArena") return renderNightArenaPoster(config);
+    if (config.key === "emerald") return renderEmeraldPoster(config);
     return renderStadiumPoster(config);
   };
 
@@ -1208,13 +2219,30 @@ export default function MatchPosterScreen() {
             style={[
               StyleSheet.absoluteFillObject,
               {
-                backgroundColor:
-                  config.key === "minimal"
-                    ? "rgba(255,255,255,0.08)"
-                    : "rgba(0,0,0,0.1)",
+                backgroundColor: isLightPosterTheme(config.key)
+                  ? "rgba(255,255,255,0.08)"
+                  : "rgba(0,0,0,0.1)",
               },
             ]}
           />
+          <View
+            style={[
+              styles.themeLabelBar,
+              {
+                backgroundColor: isLightPosterTheme(config.key)
+                  ? "rgba(255,255,255,0.88)"
+                  : "rgba(2,6,23,0.78)",
+              },
+            ]}
+          >
+            <Text
+              style={[styles.themeLabelText, { color: config.text }]}
+              numberOfLines={1}
+            >
+              {config.label}
+            </Text>
+          </View>
+
           {selected ? (
             <View
               style={[styles.themeCheck, { backgroundColor: config.accent }]}
@@ -1306,8 +2334,9 @@ export default function MatchPosterScreen() {
             {
               width: posterWidth,
               height: posterHeight,
-              backgroundColor:
-                activeTheme.key === "minimal" ? "#FFFFFF" : "#020617",
+              backgroundColor: isLightPosterTheme(activeTheme.key)
+                ? "#FFFFFF"
+                : "#020617",
             },
           ]}
         >
@@ -1323,9 +2352,13 @@ export default function MatchPosterScreen() {
           <Text style={[styles.themePanelTitle, { color: colors.text }]}>
             CHOOSE THEME
           </Text>
-          <View style={styles.themeCardsRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.themeCardsRow}
+          >
             {Object.values(THEME_CONFIGS).map(renderThemePreview)}
-          </View>
+          </ScrollView>
         </View>
 
         <View style={styles.actionsRow}>
@@ -1532,6 +2565,13 @@ const styles = StyleSheet.create({
     paddingBottom: 86,
   },
   minimalContent: {
+    flex: 1,
+    position: "relative",
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 86,
+  },
+  emeraldContent: {
     flex: 1,
     position: "relative",
     paddingHorizontal: 18,
@@ -1837,6 +2877,325 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     fontWeight: "900",
   },
+  nightArenaContent: {
+    flex: 1,
+    position: "relative",
+    paddingHorizontal: 17,
+    paddingTop: 15,
+    paddingBottom: 78,
+  },
+  nightArenaBrandWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nightArenaBrand: {
+    color: "#22C55E",
+    fontSize: 21,
+    fontWeight: "900",
+    letterSpacing: 1.3,
+  },
+  nightArenaBrandSub: {
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: -1,
+  },
+  nightArenaTitle: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    letterSpacing: 1.1,
+    textAlign: "center",
+    marginTop: 10,
+  },
+  nightArenaTitleDivider: {
+    width: "76%",
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 4,
+  },
+  nightArenaDividerLine: {
+    flex: 1,
+    height: 1,
+    opacity: 0.76,
+  },
+  nightArenaStars: {
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 2,
+    marginHorizontal: 8,
+  },
+  nightArenaMatchName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 5,
+    marginBottom: 7,
+  },
+  nightArenaScoreBoard: {
+    width: "100%",
+    minHeight: 204,
+    borderWidth: 1.2,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 13,
+    overflow: "hidden",
+    shadowOpacity: 0.38,
+    shadowRadius: 14,
+    elevation: 7,
+  },
+  nightArenaBoardGlow: {
+    position: "absolute",
+    top: 7,
+    left: 7,
+    right: 7,
+    bottom: 7,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRadius: 13,
+    opacity: 0.5,
+  },
+  nightArenaTeamSide: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nightArenaShieldWrap: {
+    width: 70,
+    height: 76,
+    alignItems: "center",
+    justifyContent: "flex-start",
+  },
+  nightArenaShieldTop: {
+    width: 62,
+    height: 57,
+    borderWidth: 2,
+    borderTopLeftRadius: 17,
+    borderTopRightRadius: 17,
+    borderBottomLeftRadius: 9,
+    borderBottomRightRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOpacity: 0.55,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  nightArenaShieldInner: {
+    width: 46,
+    height: 43,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.42)",
+    backgroundColor: "rgba(2,6,23,0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nightArenaShieldPoint: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 22,
+    borderRightWidth: 22,
+    borderTopWidth: 19,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    marginTop: -5,
+  },
+  nightArenaShieldInitial: {
+    color: "#FFFFFF",
+    fontSize: 25,
+    fontWeight: "900",
+  },
+  nightArenaTeamName: {
+    width: "100%",
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 4,
+  },
+  nightArenaScore: {
+    width: "100%",
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 3,
+  },
+  nightArenaCenterColumn: {
+    width: 50,
+    alignSelf: "stretch",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nightArenaVerticalLine: {
+    width: 1,
+    flex: 1,
+    opacity: 0.62,
+  },
+  nightArenaVsBadge: {
+    width: 43,
+    height: 43,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+    transform: [{ rotate: "45deg" }],
+    shadowOpacity: 0.45,
+    shadowRadius: 9,
+    elevation: 5,
+  },
+  nightArenaVsText: {
+    fontSize: 14,
+    fontWeight: "900",
+    transform: [{ rotate: "-45deg" }],
+  },
+  nightArenaResultCard: {
+    width: "100%",
+    minHeight: 59,
+    borderWidth: 1,
+    borderRadius: 15,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    marginTop: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOpacity: 0.32,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  nightArenaResultLabel: {
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 1.1,
+  },
+  nightArenaResultText: {
+    width: "100%",
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 2,
+  },
+  nightArenaStatsGrid: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    marginTop: 8,
+    rowGap: 7,
+  },
+  nightArenaStatCard: {
+    width: "48.8%",
+    minHeight: 58,
+    borderWidth: 1,
+    borderRadius: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  nightArenaStatIcon: {
+    width: 28,
+    fontSize: 20,
+    textAlign: "center",
+    marginRight: 5,
+  },
+  nightArenaStatTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  nightArenaStatLabel: {
+    width: "100%",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.35,
+  },
+  nightArenaStatValue: {
+    width: "100%",
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "900",
+    marginTop: 2,
+  },
+  emeraldMatchBadge: {
+    alignSelf: "center",
+    maxWidth: "86%",
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    marginTop: 8,
+  },
+  emeraldMatchName: {
+    width: "100%",
+    fontSize: 31,
+    lineHeight: 36,
+    fontWeight: "900",
+    fontStyle: "italic",
+    textAlign: "center",
+    marginTop: 8,
+    marginBottom: 10,
+  },
+  emeraldScoreRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emeraldTeamCard: {
+    width: "40%",
+    minHeight: 150,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    paddingVertical: 10,
+  },
+  emeraldTeamIcon: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 7,
+  },
+  emeraldTeamInitial: {
+    color: "#FFFFFF",
+    fontSize: 20,
+    fontWeight: "900",
+  },
+  emeraldTeamName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  emeraldScore: {
+    width: "100%",
+    fontSize: 23,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 4,
+  },
+  emeraldVsBadge: {
+    width: 20,
+    height: 42,
+    borderRadius: 21,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 4,
+  },
+  emeraldVsText: {
+    color: "#FFFFFF",
+    fontSize: 10,
+    fontWeight: "900",
+  },
   minimalWinnerArea: {
     alignItems: "center",
     marginTop: 11,
@@ -1995,6 +3354,730 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     letterSpacing: 0.7,
   },
+  stadiumProContent: {
+    flex: 1,
+    position: "relative",
+    paddingHorizontal: 17,
+    paddingTop: 16,
+    paddingBottom: 78,
+  },
+  stadiumProBrandWrap: {
+    alignItems: "center",
+  },
+  stadiumProBrand: {
+    fontSize: 21,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  stadiumProBrandSub: {
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: -1,
+  },
+  stadiumProTitle: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 9,
+  },
+  stadiumProTitleDots: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  stadiumProDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  stadiumProMatchName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 5,
+    marginBottom: 7,
+  },
+  stadiumProScoreRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stadiumProTeamSide: {
+    width: "40%",
+    alignItems: "center",
+  },
+  stadiumProShield: {
+    width: 62,
+    height: 68,
+    borderWidth: 2,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderBottomLeftRadius: 10,
+    borderBottomRightRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000000",
+    shadowOpacity: 0.36,
+    shadowRadius: 9,
+    elevation: 5,
+  },
+  stadiumProShieldInitial: {
+    color: "#FFFFFF",
+    fontSize: 25,
+    fontWeight: "900",
+  },
+  stadiumProTeamName: {
+    width: "100%",
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 6,
+  },
+  stadiumProScore: {
+    width: "100%",
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 3,
+  },
+  stadiumProVs: {
+    width: 47,
+    height: 47,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 4,
+    transform: [{ rotate: "45deg" }],
+  },
+  stadiumProVsText: {
+    fontSize: 14,
+    fontWeight: "900",
+    transform: [{ rotate: "-45deg" }],
+  },
+  stadiumProResult: {
+    width: "100%",
+    minHeight: 59,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    marginTop: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stadiumProResultLabel: {
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  stadiumProResultText: {
+    width: "100%",
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 2,
+  },
+  stadiumProStatsGrid: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 7,
+    marginTop: 8,
+  },
+  stadiumProStatCard: {
+    width: "48.8%",
+    minHeight: 58,
+    borderWidth: 1,
+    borderRadius: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  stadiumProStatIcon: {
+    width: 28,
+    fontSize: 20,
+    textAlign: "center",
+    marginRight: 5,
+  },
+  stadiumProStatTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  stadiumProStatLabel: {
+    width: "100%",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.35,
+  },
+  stadiumProStatValue: {
+    width: "100%",
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "900",
+    marginTop: 2,
+  },
+
+  premiumProContent: {
+    flex: 1,
+    position: "relative",
+    paddingHorizontal: 17,
+    paddingTop: 16,
+    paddingBottom: 78,
+  },
+  premiumProBrandWrap: {
+    alignItems: "center",
+  },
+  premiumProBrand: {
+    fontSize: 21,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  premiumProBrandSub: {
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: -1,
+  },
+  premiumProTitle: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 9,
+  },
+  premiumProTitleDivider: {
+    width: "76%",
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 4,
+  },
+  premiumProLine: {
+    flex: 1,
+    height: 1,
+    opacity: 0.76,
+  },
+  premiumProStars: {
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 2,
+    marginHorizontal: 8,
+  },
+  premiumProMatchName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 5,
+    marginBottom: 7,
+  },
+  premiumProScoreRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  premiumProTeamCard: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 178,
+    borderWidth: 1,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 10,
+  },
+  premiumProShield: {
+    width: 58,
+    height: 63,
+    borderWidth: 2,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  premiumProShieldInitial: {
+    fontSize: 24,
+    fontWeight: "900",
+  },
+  premiumProTeamName: {
+    width: "100%",
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 7,
+  },
+  premiumProScore: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 3,
+  },
+  premiumProVs: {
+    width: 44,
+    height: 44,
+    borderWidth: 1.5,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 5,
+    transform: [{ rotate: "45deg" }],
+  },
+  premiumProVsText: {
+    fontSize: 14,
+    fontWeight: "900",
+    transform: [{ rotate: "-45deg" }],
+  },
+  premiumProResult: {
+    width: "100%",
+    minHeight: 59,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    marginTop: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  premiumProResultLabel: {
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  premiumProResultText: {
+    width: "100%",
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 2,
+  },
+  premiumProStatsGrid: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 7,
+    marginTop: 8,
+  },
+  premiumProStatCard: {
+    width: "48.8%",
+    minHeight: 58,
+    borderWidth: 1,
+    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+  },
+  premiumProStatIcon: {
+    width: 28,
+    fontSize: 20,
+    textAlign: "center",
+    marginRight: 5,
+  },
+  premiumProStatTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  premiumProStatLabel: {
+    width: "100%",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.35,
+  },
+  premiumProStatValue: {
+    width: "100%",
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "900",
+    marginTop: 2,
+  },
+
+  minimalProContent: {
+    flex: 1,
+    position: "relative",
+    paddingHorizontal: 17,
+    paddingTop: 16,
+    paddingBottom: 78,
+  },
+  minimalProBrandWrap: {
+    alignItems: "center",
+  },
+  minimalProBrand: {
+    fontSize: 21,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  minimalProBrandSub: {
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: -1,
+  },
+  minimalProTitle: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 9,
+  },
+  minimalProTitleDots: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  minimalProDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  minimalProMatchName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 5,
+    marginBottom: 8,
+  },
+  minimalProScoreRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  minimalProTeamCard: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 178,
+    borderWidth: 1,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 10,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.09,
+    shadowRadius: 7,
+    elevation: 2,
+  },
+  minimalProShield: {
+    width: 58,
+    height: 63,
+    borderWidth: 2,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  minimalProShieldInitial: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    fontWeight: "900",
+  },
+  minimalProTeamName: {
+    width: "100%",
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 7,
+  },
+  minimalProScore: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 3,
+  },
+  minimalProVs: {
+    width: 44,
+    height: 44,
+    borderWidth: 1,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 5,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  minimalProVsText: {
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  minimalProResult: {
+    width: "100%",
+    minHeight: 59,
+    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    marginTop: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  minimalProResultLabel: {
+    color: "#D1FAE5",
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  minimalProResultText: {
+    width: "100%",
+    color: "#FFFFFF",
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 2,
+  },
+  minimalProStatsGrid: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 7,
+    marginTop: 8,
+  },
+  minimalProStatCard: {
+    width: "48.8%",
+    minHeight: 58,
+    borderWidth: 1,
+    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 1,
+  },
+  minimalProStatIcon: {
+    width: 28,
+    fontSize: 20,
+    textAlign: "center",
+    marginRight: 5,
+  },
+  minimalProStatTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  minimalProStatLabel: {
+    width: "100%",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.35,
+  },
+  minimalProStatValue: {
+    width: "100%",
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "900",
+    marginTop: 2,
+  },
+
+  emeraldProContent: {
+    flex: 1,
+    position: "relative",
+    paddingHorizontal: 17,
+    paddingTop: 16,
+    paddingBottom: 78,
+  },
+  emeraldProBrandWrap: {
+    alignItems: "center",
+  },
+  emeraldProBrand: {
+    fontSize: 21,
+    fontWeight: "900",
+    letterSpacing: 1.2,
+  },
+  emeraldProBrandSub: {
+    fontSize: 6,
+    fontWeight: "900",
+    letterSpacing: 1.5,
+    marginTop: -1,
+  },
+  emeraldProTitle: {
+    width: "100%",
+    fontSize: 27,
+    lineHeight: 31,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 9,
+  },
+  emeraldProTitleDots: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  emeraldProDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+  },
+  emeraldProMatchName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 5,
+    marginBottom: 7,
+  },
+  emeraldProScoreRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emeraldProTeamSide: {
+    width: "40%",
+    alignItems: "center",
+  },
+  emeraldProCrown: {
+    color: "#B8860B",
+    fontSize: 17,
+    fontWeight: "900",
+    marginBottom: -4,
+    zIndex: 2,
+  },
+  emeraldProCircleBadge: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#365314",
+    shadowOpacity: 0.2,
+    shadowRadius: 7,
+    elevation: 3,
+  },
+  emeraldProCircleInitial: {
+    color: "#FFFFFF",
+    fontSize: 26,
+    fontWeight: "900",
+  },
+  emeraldProTeamName: {
+    width: "100%",
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 5,
+  },
+  emeraldProScore: {
+    width: "100%",
+    fontSize: 28,
+    lineHeight: 32,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 3,
+  },
+  emeraldProCenter: {
+    width: "20%",
+    alignItems: "center",
+  },
+  emeraldProVs: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    transform: [{ rotate: "45deg" }],
+  },
+  emeraldProVsText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "900",
+    transform: [{ rotate: "-45deg" }],
+  },
+  emeraldProResult: {
+    width: "100%",
+    minHeight: 59,
+    borderWidth: 1,
+    borderRadius: 15,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    marginTop: 9,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emeraldProResultLabel: {
+    color: "#FDE68A",
+    fontSize: 8,
+    fontWeight: "900",
+    letterSpacing: 1.1,
+  },
+  emeraldProResultText: {
+    width: "100%",
+    color: "#FFFFFF",
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 2,
+  },
+  emeraldProStatsGrid: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 7,
+    marginTop: 8,
+  },
+  emeraldProStatCard: {
+    width: "48.8%",
+    minHeight: 58,
+    borderWidth: 1,
+    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    shadowColor: "#14532D",
+    shadowOpacity: 0.1,
+    shadowRadius: 5,
+    elevation: 1,
+  },
+  emeraldProStatIcon: {
+    width: 28,
+    fontSize: 20,
+    textAlign: "center",
+    marginRight: 5,
+  },
+  emeraldProStatTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  emeraldProStatLabel: {
+    width: "100%",
+    fontSize: 7,
+    fontWeight: "900",
+    letterSpacing: 0.35,
+  },
+  emeraldProStatValue: {
+    width: "100%",
+    fontSize: 10,
+    lineHeight: 13,
+    fontWeight: "900",
+    marginTop: 2,
+  },
+
   themePanel: {
     width: "100%",
     borderRadius: 16,
@@ -2010,10 +4093,13 @@ const styles = StyleSheet.create({
   themeCardsRow: {
     flexDirection: "row",
     gap: 10,
+    paddingRight: 2,
   },
   themeCard: {
-    flex: 1,
-    height: 92,
+    width: 112,
+    height: 96,
+    flexGrow: 0,
+    flexShrink: 0,
     borderWidth: 1.5,
     borderRadius: 14,
     overflow: "hidden",
@@ -2032,6 +4118,22 @@ const styles = StyleSheet.create({
     right: 0,
     width: "100%",
     height: 190,
+  },
+  themeLabelBar: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    minHeight: 28,
+    paddingHorizontal: 7,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  themeLabelText: {
+    width: "100%",
+    fontSize: 10,
+    fontWeight: "900",
+    textAlign: "center",
   },
   themeCheck: {
     position: "absolute",
