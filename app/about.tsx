@@ -1,5 +1,7 @@
+import Constants from "expo-constants";
 import { router } from "expo-router";
 import {
+  Alert,
   Image,
   Linking,
   ScrollView,
@@ -12,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAppTheme } from "@/utils/theme-context";
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = Constants.expoConfig?.version ?? "Unknown";
 const PACKAGE_NAME = "com.usamaappsstudio.cricscore";
 const WEBSITE_URL = "https://musama99.github.io/usama-apps-studio/";
 const APP_PAGE_URL =
@@ -24,19 +26,22 @@ const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${PACKAGE_
 
 const openUrl = async (url: string) => {
   try {
+    const supported = await Linking.canOpenURL(url);
+
+    if (!supported) {
+      throw new Error("Unsupported URL");
+    }
+
     await Linking.openURL(url);
   } catch {
-    await Linking.openURL(WEBSITE_URL);
+    Alert.alert(
+      "Link Unavailable",
+      "This link could not be opened on your device. Please try again later.",
+    );
   }
 };
 
-const checkForUpdates = async () => {
-  try {
-    await Linking.openURL(PLAY_STORE_URL);
-  } catch {
-    await Linking.openURL(APP_PAGE_URL);
-  }
-};
+const checkForUpdates = () => openUrl(PLAY_STORE_URL);
 
 export default function AboutScreen() {
   const { colors, isDark } = useAppTheme();
@@ -52,8 +57,12 @@ export default function AboutScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
+          accessibilityLabel="Go back"
+          hitSlop={10}
           activeOpacity={0.7}
-        >
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -65,8 +74,12 @@ export default function AboutScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.replace("/home")}
+          accessibilityLabel="Go home"
+          hitSlop={10}
           activeOpacity={0.7}
-        >
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -114,7 +127,9 @@ export default function AboutScreen() {
             style={[styles.primaryButton, { backgroundColor: colors.primary }]}
             onPress={checkForUpdates}
             activeOpacity={0.85}
-          >
+          
+  accessibilityRole="button"
+>
             <Text style={styles.primaryButtonText}>Check for Updates</Text>
           </TouchableOpacity>
         </View>
@@ -210,7 +225,7 @@ export default function AboutScreen() {
         </View>
 
         <Text style={[styles.footer, { color: colors.muted }]}>
-          CricScore © 2026 · Usama Apps Studio
+          CricScore © {new Date().getFullYear()} · Usama Apps Studio
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -252,7 +267,9 @@ function LinkRow({
       style={[styles.linkRow, { borderColor: colors.border }]}
       onPress={onPress}
       activeOpacity={0.75}
-    >
+    
+  accessibilityRole="button"
+>
       <View
         style={[styles.linkIcon, { backgroundColor: colors.primary + "22" }]}
       >
@@ -290,7 +307,13 @@ const styles = StyleSheet.create({
   headerBtnText: { fontSize: 30, fontWeight: "900", marginTop: -3 },
   homeText: { fontSize: 20, fontWeight: "900" },
   title: { fontSize: 20, fontWeight: "900" },
-  container: { padding: 14, paddingBottom: 30 },
+  container: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+    padding: 14,
+    paddingBottom: 30,
+  },
   heroCard: {
     borderRadius: 24,
     padding: 20,

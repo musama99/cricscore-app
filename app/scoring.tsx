@@ -1,9 +1,11 @@
 import { getSavedMatches, saveMatch } from "@/utils/match-storage";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,7 +13,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { useAppTheme } from "@/utils/theme-context";
 
@@ -89,8 +94,21 @@ type InningsSnapshot = {
   target?: number;
   retiredPlayers?: RetiredPlayer[];
 };
+type SnapshotOverrides = {
+  balls?: Ball[];
+  striker?: string;
+  nonStriker?: string;
+  currentBowler?: string;
+  retiredPlayers?: RetiredPlayer[];
+};
 
-const PLAYER_NAME_MIN = 3;
+type SaveMatchOverrides = {
+  currentSnapshot?: InningsSnapshot;
+  isMatchOver?: boolean;
+  matchResult?: MatchResult | null;
+  nextBatsmanNumber?: number;
+};
+const PLAYER_NAME_MIN = 2;
 const PLAYER_NAME_MAX = 30;
 
 const BOWLER_OVER_LIMITS: Record<number, number> = {
@@ -107,6 +125,12 @@ const isValidPlayerName = (value: string) => {
 
 export default function ScoringScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+
+  const modalInsetsStyle = {
+    paddingTop: Math.max(insets.top, 20),
+    paddingBottom: Math.max(insets.bottom, 20),
+  };
 
   const themed = useMemo(
     () =>
@@ -370,52 +394,81 @@ export default function ScoringScreen() {
   const [showEndMatchModal, setShowEndMatchModal] = useState(false);
   const [completedInningsSnapshot, setCompletedInningsSnapshot] =
     useState<InningsSnapshot | null>(null);
+  const [isOpeningBreakScorecard, setIsOpeningBreakScorecard] = useState(false);
   const [noticeModal, setNoticeModal] = useState<NoticeModal | null>(null);
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [isSavingExit, setIsSavingExit] = useState(false);
 
   const showNotice = (title: string, message: string, icon = "ℹ️") => {
     setNoticeModal({ title, message, icon });
   };
 
   useEffect(() => {
+    let isActive = true;
+
     const loadResumeMatch = async () => {
-      if (!params.resumeMatchId) return;
+      if (!params.resumeMatchId) {
+        return;
+      }
 
-      const savedMatches = await getSavedMatches();
-      const savedMatch = savedMatches.find(
-        (item) => item.id === String(params.resumeMatchId),
-      );
+      try {
+        const savedMatches = await getSavedMatches();
 
-      if (!savedMatch?.data?.currentInningsData) return;
+        const savedMatch = savedMatches.find(
+          (item) => item.id === String(params.resumeMatchId),
+        );
 
-      const data = savedMatch.data;
-      const innings = data.currentInningsData;
+        if (!isActive || !savedMatch?.data?.currentInningsData) {
+          return;
+        }
 
-      setBalls(innings.balls || []);
-      setStriker(innings.striker || "");
-      setNonStriker(innings.nonStriker || "");
-      setCurrentBowler(innings.currentBowler || "");
-      setIsMatchOver(Boolean(data.isMatchOver));
-      setMatchResult(data.matchResult || null);
-      setRetiredPlayers(innings.retiredPlayers || []);
-      setShowSetupModal(false);
+        const data = savedMatch.data;
+        const innings = data.currentInningsData;
+
+        setBalls(innings.balls || []);
+        setStriker(innings.striker || "");
+        setNonStriker(innings.nonStriker || "");
+        setCurrentBowler(innings.currentBowler || "");
+        setIsMatchOver(Boolean(data.isMatchOver));
+        setMatchResult(data.matchResult || null);
+        setRetiredPlayers(innings.retiredPlayers || []);
+
+        const savedNextBatsmanNumber = Number(data.nextBatsmanNumber);
+
+        const wicketCount = (innings.balls || []).filter(
+          (ball: Ball) => ball.isWicket,
+        ).length;
+
+        const retiredCount = (innings.retiredPlayers || []).length;
+
+        const fallbackNextBatsmanNumber = Math.max(
+          3,
+          3 + wicketCount + retiredCount,
+        );
+
+        setNextBatsmanNumber(
+          Number.isFinite(savedNextBatsmanNumber) && savedNextBatsmanNumber >= 3
+            ? savedNextBatsmanNumber
+            : fallbackNextBatsmanNumber,
+        );
+
+        if (savedMatch.status === "innings_break") {
+          setCompletedInningsSnapshot(innings);
+          setShowInningsBreakModal(true);
+        }
+
+        setShowSetupModal(false);
+      } catch (error) {
+        console.warn("Unable to restore the saved match.", error);
+      }
     };
 
-    loadResumeMatch();
+    void loadResumeMatch();
+
+    return () => {
+      isActive = false;
+    };
   }, [params.resumeMatchId]);
-
-  useEffect(() => {
-    const backAction = () => {
-      router.replace("/home");
-      return true;
-    };
-
-    const backHandler = BackHandler.addEventListener(
-      "hardwareBackPress",
-      backAction,
-    );
-
-    return () => backHandler.remove();
-  }, []);
 
   const [striker, setStriker] = useState("");
   const [nonStriker, setNonStriker] = useState("");
@@ -447,6 +500,28 @@ export default function ScoringScreen() {
   const [retireReason, setRetireReason] = useState<RetireReason>("Injury");
   const [retireNewBatsmanName, setRetireNewBatsmanName] = useState("");
   const [retiredPlayers, setRetiredPlayers] = useState<RetiredPlayer[]>([]);
+  const setupModalScrollRef = useRef<ScrollView | null>(null);
+  const bowlerModalScrollRef = useRef<ScrollView | null>(null);
+  const wicketModalScrollRef = useRef<ScrollView | null>(null);
+  const retireModalScrollRef = useRef<ScrollView | null>(null);
+
+  const setupBatsman1InputRef = useRef<TextInput | null>(null);
+  const setupBatsman2InputRef = useRef<TextInput | null>(null);
+  const setupBowlerInputRef = useRef<TextInput | null>(null);
+  const wicketHelperInputRef = useRef<TextInput | null>(null);
+  const newBatterInputRef = useRef<TextInput | null>(null);
+
+  const scrollModalInputIntoView = (
+    scrollRef: { current: ScrollView | null },
+    y: number,
+  ) => {
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(y - 24, 0),
+        animated: true,
+      });
+    }, 140);
+  };
 
   const totalRuns = useMemo(
     () => balls.reduce((sum, ball) => sum + ball.teamRuns, 0),
@@ -563,26 +638,6 @@ export default function ScoringScreen() {
     return ((chaseNeed / chaseBallsLeft) * 6).toFixed(2);
   }, [target, chaseNeed, chaseBallsLeft]);
 
-  useEffect(() => {
-    if (showSetupModal) return;
-
-    const status = isMatchOver
-      ? "completed"
-      : inningsNumber === 2 && firstInningsData && balls.length === 0
-        ? "innings_break"
-        : "in_progress";
-
-    saveCurrentMatch(status);
-  }, [
-    balls,
-    striker,
-    nonStriker,
-    currentBowler,
-    isMatchOver,
-    matchResult,
-    showSetupModal,
-  ]);
-
   const batterStats = useMemo(() => {
     const stats: Record<
       string,
@@ -697,21 +752,37 @@ export default function ScoringScreen() {
   };
 
   const completeMatch = (
-    score: number,
-    wicketsDown: number,
-    legalBallsValue: number,
+    finalBalls: Ball[],
+    finalStriker: string,
+    finalNonStriker: string,
   ) => {
-    const resultMessage = getSecondInningsResultMessage(score, wicketsDown);
+    const finalSnapshot = createCurrentInningsSnapshot(inningsNumber, {
+      balls: finalBalls,
+      striker: finalStriker,
+      nonStriker: finalNonStriker,
+    });
+
+    const finalResult: MatchResult = {
+      title: "Match Completed",
+      message: getSecondInningsResultMessage(
+        finalSnapshot.totalRuns,
+        finalSnapshot.totalWicketsDown,
+      ),
+    };
 
     setIsMatchOver(true);
-    setMatchResult({
-      title: "Match Completed",
-      message: resultMessage,
-    });
+    setMatchResult(finalResult);
     setShowMatchCompleteModal(true);
-    saveCurrentMatch("completed");
     setShowBowlerModal(false);
     setSelectedType(null);
+
+    void saveCurrentMatch("completed", {
+      currentSnapshot: finalSnapshot,
+      isMatchOver: true,
+      matchResult: finalResult,
+    }).catch((error) => {
+      console.warn("Unable to save the completed match.", error);
+    });
   };
 
   const deliveryOptions: { label: string; value: DeliveryType }[] = [
@@ -768,7 +839,7 @@ export default function ScoringScreen() {
     if (!isValidPlayerName(setupBatsman1)) {
       showNotice(
         "Invalid Name",
-        "Batsman 1 name must be between 3 and 30 characters.",
+        "Batsman 1 name must be between 2 and 30 characters.",
         "⚠️",
       );
       return;
@@ -777,7 +848,7 @@ export default function ScoringScreen() {
     if (!isValidPlayerName(setupBatsman2)) {
       showNotice(
         "Invalid Name",
-        "Batsman 2 name must be between 3 and 30 characters.",
+        "Batsman 2 name must be between 2 and 30 characters.",
         "⚠️",
       );
       return;
@@ -786,7 +857,7 @@ export default function ScoringScreen() {
     if (!isValidPlayerName(setupBowler)) {
       showNotice(
         "Invalid Name",
-        "Opening bowler name must be between 3 and 30 characters.",
+        "Opening bowler name must be between 2 and 30 characters.",
         "⚠️",
       );
       return;
@@ -954,7 +1025,14 @@ export default function ScoringScreen() {
         nextNonStriker = replacementBatsman;
     }
 
-    const finalBall = { ...baseBall, nextStriker, nextNonStriker };
+    const finalBall = {
+      ...baseBall,
+      nextStriker,
+      nextNonStriker,
+    };
+
+    const nextBalls = [...balls, finalBall];
+
     const nextTotalRuns = totalRuns + finalBall.teamRuns;
     const secondInningsTargetReached =
       inningsNumber === 2 && !!target && nextTotalRuns >= target;
@@ -966,12 +1044,12 @@ export default function ScoringScreen() {
     const shouldEndMatch =
       secondInningsTargetReached || secondInningsFinishedWithoutChase;
 
-    setBalls((prev) => [...prev, finalBall]);
+    setBalls(nextBalls);
     setStriker(nextStriker);
     setNonStriker(nextNonStriker);
 
     if (shouldEndMatch) {
-      completeMatch(nextTotalRuns, nextWickets, nextLegalBalls);
+      completeMatch(nextBalls, nextStriker, nextNonStriker);
       return;
     }
 
@@ -1012,27 +1090,21 @@ export default function ScoringScreen() {
       selectedType === "noBallWicket"
     ) {
       setPendingWicketRuns(runs);
-      if (selectedType === "wideWicket") {
-        const defaultType = runs > 0 ? "runOut" : "stumped";
-        setWicketType(defaultType);
-        setOutPlayer(defaultType === "runOut" ? "striker" : "striker");
-      } else if (selectedType === "noBallWicket") {
-        setWicketType("runOut");
-        setOutPlayer("striker");
-      } else {
-        const defaultType = runs > 0 ? "runOut" : "bowled";
-        setWicketType(defaultType);
-        setOutPlayer(defaultType === "runOut" ? "striker" : "striker");
-      }
-      if (selectedType === "wideWicket") {
-        setWicketType(runs > 0 ? "runOut" : "stumped");
-      } else if (selectedType === "noBallWicket") {
-        setWicketType("runOut");
-      } else {
-        setWicketType(runs > 0 ? "runOut" : "bowled");
-      }
+      const defaultWicketType: WicketType =
+        selectedType === "wideWicket"
+          ? runs > 0
+            ? "runOut"
+            : "stumped"
+          : selectedType === "noBallWicket"
+            ? "runOut"
+            : runs > 0
+              ? "runOut"
+              : "bowled";
+
+      setWicketType(defaultWicketType);
+      setOutPlayer("striker");
       setWicketHelper(currentBowler);
-      setNewBatsmanName(`Batsman ${nextBatsmanNumber}`);
+      setNewBatsmanName("");
       setShowWicketModal(true);
       return;
     }
@@ -1098,16 +1170,22 @@ export default function ScoringScreen() {
       return;
     }
 
-    if (
-      totalWicketsDown + 1 < totalWickets &&
-      !isValidPlayerName(newBatsmanName)
-    ) {
-      showNotice(
-        "Invalid Name",
-        "New batsman name must be between 3 and 30 characters.",
-        "⚠️",
-      );
-      return;
+    const enteredNewBatsmanName = newBatsmanName.trim();
+
+    if (totalWicketsDown + 1 < totalWickets) {
+      if (!enteredNewBatsmanName) {
+        showNotice("Name Required", "Please enter the new batter name.", "⚠️");
+        return;
+      }
+
+      if (!isValidPlayerName(enteredNewBatsmanName)) {
+        showNotice(
+          "Invalid Name",
+          "New batter name must be between 2 and 30 characters.",
+          "⚠️",
+        );
+        return;
+      }
     }
 
     const dismissedPlayer = outPlayer === "striker" ? striker : nonStriker;
@@ -1123,9 +1201,7 @@ export default function ScoringScreen() {
     });
 
     const isAllOut = totalWicketsDown + 1 >= totalWickets;
-    const replacement = isAllOut
-      ? undefined
-      : newBatsmanName.trim() || `Batsman ${nextBatsmanNumber}`;
+    const replacement = isAllOut ? undefined : enteredNewBatsmanName;
 
     if (
       replacement &&
@@ -1207,7 +1283,7 @@ export default function ScoringScreen() {
     if (!isValidPlayerName(bowlerInput)) {
       showNotice(
         "Invalid Bowler",
-        "Bowler name must be between 3 and 30 characters.",
+        "Bowler name must be between 2 and 30 characters.",
         "⚠️",
       );
       return;
@@ -1262,15 +1338,20 @@ export default function ScoringScreen() {
   const openRetireModal = () => {
     setRetirePlayer("striker");
     setRetireReason("Injury");
-    setRetireNewBatsmanName(`Batsman ${nextBatsmanNumber}`);
+    setRetireNewBatsmanName("");
     setShowRetireModal(true);
   };
 
   const confirmRetire = () => {
+    if (!retireNewBatsmanName.trim()) {
+      showNotice("Name Required", "Please enter the new batsman name.", "⚠️");
+      return;
+    }
+
     if (!isValidPlayerName(retireNewBatsmanName)) {
       showNotice(
         "Invalid Name",
-        "New batsman name must be between 3 and 30 characters.",
+        "New batsman name must be between 2 and 30 characters.",
         "⚠️",
       );
       return;
@@ -1359,27 +1440,75 @@ export default function ScoringScreen() {
     return false;
   };
 
-  const createCurrentInningsSnapshot = (
-    inningsValue = inningsNumber,
-  ): InningsSnapshot => ({
-    innings: inningsValue,
-    matchName,
-    battingTeam,
-    bowlingTeam,
-    totalRuns,
-    totalWicketsDown,
-    oversDisplay,
-    crr,
-    extras,
-    totalOvers,
-    totalWickets,
-    striker,
-    nonStriker,
-    currentBowler,
-    balls,
-    retiredPlayers,
-    target: inningsValue === 1 ? totalRuns + 1 : target || undefined,
-  });
+  const createCurrentInningsSnapshot = useCallback(
+    (
+      inningsValue = inningsNumber,
+      overrides: SnapshotOverrides = {},
+    ): InningsSnapshot => {
+      const snapshotBalls = overrides.balls ?? balls;
+
+      const snapshotTotalRuns = snapshotBalls.reduce(
+        (sum, ball) => sum + ball.teamRuns,
+        0,
+      );
+
+      const snapshotWickets = snapshotBalls.filter(
+        (ball) => ball.isWicket,
+      ).length;
+
+      const snapshotLegalBalls = snapshotBalls.filter(
+        (ball) => ball.isLegal,
+      ).length;
+
+      const snapshotExtras = snapshotBalls.reduce(
+        (sum, ball) => sum + ball.extraRuns,
+        0,
+      );
+
+      const snapshotOversDisplay =
+        `${Math.floor(snapshotLegalBalls / 6)}.` + `${snapshotLegalBalls % 6}`;
+
+      const snapshotCrr =
+        snapshotLegalBalls === 0
+          ? "0.00"
+          : ((snapshotTotalRuns / snapshotLegalBalls) * 6).toFixed(2);
+
+      return {
+        innings: inningsValue,
+        matchName,
+        battingTeam,
+        bowlingTeam,
+        totalRuns: snapshotTotalRuns,
+        totalWicketsDown: snapshotWickets,
+        oversDisplay: snapshotOversDisplay,
+        crr: snapshotCrr,
+        extras: snapshotExtras,
+        totalOvers,
+        totalWickets,
+        striker: overrides.striker ?? striker,
+        nonStriker: overrides.nonStriker ?? nonStriker,
+        currentBowler: overrides.currentBowler ?? currentBowler,
+        balls: snapshotBalls,
+        retiredPlayers: overrides.retiredPlayers ?? retiredPlayers,
+        target:
+          inningsValue === 1 ? snapshotTotalRuns + 1 : (target ?? undefined),
+      };
+    },
+    [
+      inningsNumber,
+      matchName,
+      battingTeam,
+      bowlingTeam,
+      totalOvers,
+      totalWickets,
+      balls,
+      striker,
+      nonStriker,
+      currentBowler,
+      retiredPlayers,
+      target,
+    ],
+  );
 
   const startSecondInnings = (snapshot?: InningsSnapshot) => {
     const firstSnapshot = snapshot || createCurrentInningsSnapshot(1);
@@ -1411,6 +1540,7 @@ export default function ScoringScreen() {
     router.push({
       pathname: "/scorecard",
       params: {
+        matchId,
         matchName,
         battingTeam,
         bowlingTeam,
@@ -1446,9 +1576,15 @@ export default function ScoringScreen() {
     };
 
     setCompletedInningsSnapshot(completedSnapshot);
-    saveCurrentMatch("innings_break");
+
     setShowEndInningsModal(false);
     setShowInningsBreakModal(true);
+
+    void saveCurrentMatch("innings_break", {
+      currentSnapshot: completedSnapshot,
+    }).catch((error) => {
+      console.warn("Unable to save the innings break.", error);
+    });
   };
 
   const handleStartSecondInnings = () => {
@@ -1461,30 +1597,61 @@ export default function ScoringScreen() {
     startSecondInnings(snapshot);
   };
 
-  const handleBreakScorecard = () => {
+  const handleBreakScorecard = async () => {
+    if (isOpeningBreakScorecard) {
+      return;
+    }
+
     const snapshot = completedInningsSnapshot || {
       ...createCurrentInningsSnapshot(1),
       target: totalRuns + 1,
     };
 
-    setShowInningsBreakModal(false);
-    viewInningsBreakScorecard(snapshot);
+    setIsOpeningBreakScorecard(true);
+
+    try {
+      await saveCurrentMatch("innings_break", {
+        currentSnapshot: snapshot,
+      });
+
+      setShowInningsBreakModal(false);
+      viewInningsBreakScorecard(snapshot);
+    } catch (error) {
+      console.warn(
+        "Unable to save innings break before opening scorecard.",
+        error,
+      );
+
+      showNotice(
+        "Save Failed",
+        "The innings could not be saved. Please try opening the scorecard again.",
+        "⚠️",
+      );
+    } finally {
+      setIsOpeningBreakScorecard(false);
+    }
   };
 
   const confirmEndMatch = () => {
-    const resultMessage = getSecondInningsResultMessage(
-      totalRuns,
-      totalWicketsDown,
-    );
+    const finalResult: MatchResult = {
+      title: "Match Completed",
+      message: getSecondInningsResultMessage(totalRuns, totalWicketsDown),
+    };
+
+    const finalSnapshot = createCurrentInningsSnapshot(inningsNumber);
 
     setIsMatchOver(true);
-    setMatchResult({
-      title: "Match Completed",
-      message: resultMessage,
-    });
+    setMatchResult(finalResult);
     setShowEndMatchModal(false);
     setShowMatchCompleteModal(true);
-    saveCurrentMatch("completed");
+
+    void saveCurrentMatch("completed", {
+      currentSnapshot: finalSnapshot,
+      isMatchOver: true,
+      matchResult: finalResult,
+    }).catch((error) => {
+      console.warn("Unable to save the completed match.", error);
+    });
   };
 
   const endInnings = () => {
@@ -1506,6 +1673,7 @@ export default function ScoringScreen() {
   };
 
   const getScorecardParams = () => ({
+    matchId,
     matchName,
     battingTeam,
     bowlingTeam,
@@ -1570,48 +1738,170 @@ export default function ScoringScreen() {
     });
   };
 
-  const saveCurrentMatch = async (
-    status: "in_progress" | "innings_break" | "completed" = "in_progress",
-  ) => {
-    const currentSnapshot = createCurrentInningsSnapshot(inningsNumber);
+  const saveCurrentMatch = useCallback(
+    async (
+      status: "in_progress" | "innings_break" | "completed" = "in_progress",
+      overrides: SaveMatchOverrides = {},
+    ) => {
+      const currentSnapshot =
+        overrides.currentSnapshot ??
+        createCurrentInningsSnapshot(inningsNumber);
 
-    await saveMatch({
-      id: matchId,
-      matchName,
-      battingTeam,
-      bowlingTeam,
-      status,
-      result: matchResult?.message || "",
-      scoreText: `${totalRuns}/${totalWicketsDown} (${oversDisplay})`,
-      updatedAt: new Date().toISOString(),
-      data: {
-        matchId,
+      const finalIsMatchOver = overrides.isMatchOver ?? isMatchOver;
+
+      const finalMatchResult =
+        overrides.matchResult !== undefined
+          ? overrides.matchResult
+          : matchResult;
+
+      const finalNextBatsmanNumber =
+        overrides.nextBatsmanNumber ?? nextBatsmanNumber;
+
+      const savedTarget =
+        status === "innings_break" && inningsNumber === 1
+          ? (currentSnapshot.target ?? null)
+          : target;
+
+      await saveMatch({
+        id: matchId,
         matchName,
         battingTeam,
         bowlingTeam,
-        totalOvers,
-        totalWickets,
-        inningsNumber,
-        target,
-        firstInningsData,
-        currentInningsData: currentSnapshot,
-        isMatchOver,
-        matchResult,
-      },
-    });
-  };
+        status,
+        result: finalMatchResult?.message || "",
+        scoreText:
+          `${currentSnapshot.totalRuns}/` +
+          `${currentSnapshot.totalWicketsDown} ` +
+          `(${currentSnapshot.oversDisplay})`,
+        updatedAt: new Date().toISOString(),
+        data: {
+          matchId,
+          matchName,
+          battingTeam,
+          bowlingTeam,
+          totalOvers,
+          totalWickets,
+          inningsNumber,
+          target: savedTarget,
+          firstInningsData,
+          currentInningsData: currentSnapshot,
+          isMatchOver: finalIsMatchOver,
+          matchResult: finalMatchResult,
+          nextBatsmanNumber: finalNextBatsmanNumber,
+        },
+      });
+    },
+    [
+      matchId,
+      matchName,
+      battingTeam,
+      bowlingTeam,
+      totalOvers,
+      totalWickets,
+      inningsNumber,
+      target,
+      firstInningsData,
+      createCurrentInningsSnapshot,
+      isMatchOver,
+      matchResult,
+      nextBatsmanNumber,
+    ],
+  );
+
+  const isAtInningsBreak =
+    inningsNumber === 1 && completedInningsSnapshot !== null;
+
+  const requestExit = useCallback(() => {
+    if (showSetupModal && balls.length === 0) {
+      router.replace("/home");
+      return;
+    }
+
+    setShowExitModal(true);
+  }, [showSetupModal, balls.length]);
+
+  const saveAndExit = useCallback(async () => {
+    if (isSavingExit) return;
+
+    setIsSavingExit(true);
+
+    try {
+      const status = isMatchOver
+        ? "completed"
+        : isAtInningsBreak
+          ? "innings_break"
+          : "in_progress";
+
+      await saveCurrentMatch(status);
+      setShowExitModal(false);
+      router.replace("/home");
+    } catch (error) {
+      console.warn("Unable to save before exiting scoring.", error);
+      showNotice(
+        "Save Failed",
+        "The match could not be saved. Continue scoring and try again.",
+        "⚠️",
+      );
+    } finally {
+      setIsSavingExit(false);
+    }
+  }, [isSavingExit, isMatchOver, isAtInningsBreak, saveCurrentMatch]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const backHandler = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => {
+          requestExit();
+          return true;
+        },
+      );
+
+      return () => backHandler.remove();
+    }, [requestExit]),
+  );
+
+  useEffect(() => {
+    if (showSetupModal || showInningsBreakModal || isAtInningsBreak) {
+      return;
+    }
+
+    const status = isMatchOver ? "completed" : "in_progress";
+
+    const autosaveTimer = setTimeout(() => {
+      void saveCurrentMatch(status).catch((error) => {
+        console.warn("Automatic match save failed.", error);
+      });
+    }, 500);
+
+    return () => {
+      clearTimeout(autosaveTimer);
+    };
+  }, [
+    showSetupModal,
+    showInningsBreakModal,
+    isAtInningsBreak,
+    isMatchOver,
+    saveCurrentMatch,
+  ]);
 
   return (
     <SafeAreaView style={[styles.safeArea, themed.safeArea]}>
       <>
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.container, themed.container]}
+          contentContainerStyle={[
+            styles.container,
+            themed.container,
+            { width: "100%", maxWidth: 1100, alignSelf: "center" },
+          ]}
         >
           <View style={styles.customHeader}>
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.headerBtn, themed.headerBtn]}
-              onPress={() => router.replace("/home")}
+              onPress={requestExit}
+              hitSlop={10}
             >
               <Text style={[styles.homeText, themed.homeText]}>‹</Text>
             </TouchableOpacity>
@@ -1634,8 +1924,11 @@ export default function ScoringScreen() {
             </View>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.headerBtn, themed.headerBtn]}
               onPress={() => router.push("/settings")}
+              accessibilityLabel="Open settings"
+              hitSlop={10}
             >
               <Text style={[styles.homeText, themed.homeText]}>⚙️</Text>
             </TouchableOpacity>
@@ -1743,6 +2036,7 @@ export default function ScoringScreen() {
               </Text>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.matchSummaryBannerButton}
                 onPress={goToMatchSummary}
               >
@@ -1966,8 +2260,10 @@ export default function ScoringScreen() {
                 — Last Balls
               </Text>
               <TouchableOpacity
+                accessibilityRole="button"
                 onPress={goToScorecard}
                 style={styles.timelineArrowButton}
+                hitSlop={10}
               >
                 <Text style={[styles.timelineSeeAll, themed.timelineSeeAll]}>
                   ›
@@ -2082,6 +2378,7 @@ export default function ScoringScreen() {
                           : extrasBreakdown.legByes;
                   return (
                     <TouchableOpacity
+                      accessibilityRole="button"
                       key={item.value}
                       style={[
                         styles.deliveryButton,
@@ -2093,6 +2390,10 @@ export default function ScoringScreen() {
                           selectedType === item.value ? null : item.value,
                         )
                       }
+                      accessibilityLabel={`Select ${item.label}`}
+                      accessibilityState={{
+                        selected: selectedType === item.value,
+                      }}
                     >
                       <Text style={styles.deliveryIcon}>{icon}</Text>
                       <Text
@@ -2136,6 +2437,7 @@ export default function ScoringScreen() {
                         : "🚫";
                   return (
                     <TouchableOpacity
+                      accessibilityRole="button"
                       key={item.value}
                       style={[
                         styles.wicketDeliveryButton,
@@ -2147,6 +2449,10 @@ export default function ScoringScreen() {
                           selectedType === item.value ? null : item.value,
                         )
                       }
+                      accessibilityLabel={`Select ${item.label}`}
+                      accessibilityState={{
+                        selected: selectedType === item.value,
+                      }}
                     >
                       <Text style={styles.wicketDeliveryIcon}>{icon}</Text>
                       <Text
@@ -2171,6 +2477,7 @@ export default function ScoringScreen() {
             <View style={styles.runGrid}>
               {[0, 1, 2, 3, 4, 5, 6].map((run) => (
                 <TouchableOpacity
+                  accessibilityRole="button"
                   key={run}
                   style={[
                     styles.runButton,
@@ -2178,6 +2485,7 @@ export default function ScoringScreen() {
                     run === 6 && styles.sixRunButton,
                   ]}
                   onPress={() => addBall(run)}
+                  accessibilityLabel={`Record ${run} run${run === 1 ? "" : "s"}`}
                 >
                   <Text style={styles.runButtonText}>{run}</Text>
                 </TouchableOpacity>
@@ -2187,24 +2495,30 @@ export default function ScoringScreen() {
 
           <View style={styles.quickActions}>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.quickActionButton}
               onPress={undoLastBall}
+              accessibilityLabel="Undo last ball"
             >
               <Text style={styles.quickActionIcon}>↩️</Text>
               <Text style={styles.quickActionText}>Undo</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.quickActionButton}
               onPress={switchStrike}
+              accessibilityLabel="Switch batting strike"
             >
               <Text style={styles.quickActionIcon}>🔁</Text>
               <Text style={styles.quickActionText}>Swap Strike</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.quickActionButton}
               onPress={openRetireModal}
+              accessibilityLabel="Retire a batter"
             >
               <Text style={styles.quickActionIcon}>👤</Text>
               <Text style={styles.quickActionText}>Retire</Text>
@@ -2213,16 +2527,20 @@ export default function ScoringScreen() {
 
           <View style={styles.inningsActions}>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.scorecardActionButton}
               onPress={goToScorecard}
+              accessibilityLabel="Open scorecard"
             >
               <Text style={styles.bottomActionIcon}>📋</Text>
               <Text style={styles.bottomActionLabel}>Scorecard</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.partnershipActionButton}
               onPress={goToPartnershipAnalytics}
+              accessibilityLabel="Open partnership analytics"
             >
               <Text style={styles.partnershipIcon}>🤝</Text>
               <View style={styles.partnershipTextBox}>
@@ -2234,8 +2552,10 @@ export default function ScoringScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.endInningsActionButton}
               onPress={endInnings}
+              accessibilityLabel="End innings"
             >
               <Text style={styles.endActionIcon}>🚩</Text>
               <Text style={styles.endActionLabel}>End Innings</Text>
@@ -2244,12 +2564,90 @@ export default function ScoringScreen() {
         </ScrollView>
 
         <Modal
+          visible={showExitModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!isSavingExit) setShowExitModal(false);
+          }}
+        >
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
+            <View style={[styles.darkModalCard, themed.darkModalCard]}>
+              <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
+                <Text style={styles.modalIconText}>💾</Text>
+              </View>
+              <Text style={[styles.darkModalTitle, themed.darkModalTitle]}>
+                Save Before Leaving?
+              </Text>
+              <Text
+                style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
+              >
+                Save the current match before returning home so you can resume
+                it later.
+              </Text>
+
+              <View style={styles.exitActionRow}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[
+                    styles.darkSecondaryFullButton,
+                    themed.darkSecondaryButton,
+                    styles.exitActionButton,
+                    isSavingExit && styles.disabledAction,
+                  ]}
+                  onPress={() => setShowExitModal(false)}
+                  disabled={isSavingExit}
+                  accessibilityLabel="Continue scoring"
+                >
+                  <Text
+                    style={[
+                      styles.darkSecondaryButtonText,
+                      themed.darkSecondaryButtonText,
+                    ]}
+                  >
+                    Continue Scoring
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[
+                    styles.darkPrimaryFullButton,
+                    styles.exitActionButton,
+                    isSavingExit && styles.disabledAction,
+                  ]}
+                  onPress={() => void saveAndExit()}
+                  disabled={isSavingExit}
+                  accessibilityLabel="Save match and exit scoring"
+                >
+                  <Text style={styles.darkPrimaryButtonText}>
+                    {isSavingExit ? "Saving..." : "Save & Exit"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
           visible={showEndInningsModal}
           transparent
           animationType="fade"
           onRequestClose={() => setShowEndInningsModal(false)}
         >
-          <View style={[styles.darkModalOverlay, themed.darkModalOverlay]}>
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
             <View style={[styles.darkModalCard, themed.darkModalCard]}>
               <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
                 <Text style={styles.modalIconText}>🏏</Text>
@@ -2283,6 +2681,7 @@ export default function ScoringScreen() {
 
               <View style={styles.darkModalActionsRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.darkSecondaryButton,
                     themed.darkSecondaryButton,
@@ -2300,6 +2699,7 @@ export default function ScoringScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.darkDangerButton}
                   onPress={confirmEndFirstInnings}
                 >
@@ -2316,7 +2716,13 @@ export default function ScoringScreen() {
           animationType="fade"
           onRequestClose={() => setShowInningsBreakModal(false)}
         >
-          <View style={[styles.darkModalOverlay, themed.darkModalOverlay]}>
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
             <View style={[styles.darkModalCard, themed.darkModalCard]}>
               <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
                 <Text style={styles.modalIconText}>⏱️</Text>
@@ -2366,8 +2772,10 @@ export default function ScoringScreen() {
               </View>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.darkPrimaryFullButton}
                 onPress={handleStartSecondInnings}
+                accessibilityLabel="Start second innings"
               >
                 <Text style={styles.darkPrimaryButtonText}>
                   Start 2nd Innings
@@ -2375,11 +2783,15 @@ export default function ScoringScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[
                   styles.darkOutlineFullButton,
                   themed.darkOutlineFullButton,
+                  isOpeningBreakScorecard && styles.disabledButton,
                 ]}
                 onPress={handleBreakScorecard}
+                disabled={isOpeningBreakScorecard}
+                accessibilityLabel="View first innings scorecard"
               >
                 <Text
                   style={[
@@ -2387,7 +2799,7 @@ export default function ScoringScreen() {
                     themed.darkOutlineButtonText,
                   ]}
                 >
-                  View Scorecard
+                  {isOpeningBreakScorecard ? "Opening..." : "View Scorecard"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -2400,7 +2812,13 @@ export default function ScoringScreen() {
           animationType="fade"
           onRequestClose={() => setShowEndMatchModal(false)}
         >
-          <View style={[styles.darkModalOverlay, themed.darkModalOverlay]}>
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
             <View style={[styles.darkModalCard, themed.darkModalCard]}>
               <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
                 <Text style={styles.modalIconText}>🏁</Text>
@@ -2427,6 +2845,7 @@ export default function ScoringScreen() {
 
               <View style={styles.darkModalActionsRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.darkSecondaryButton,
                     themed.darkSecondaryButton,
@@ -2444,6 +2863,7 @@ export default function ScoringScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.darkDangerButton}
                   onPress={confirmEndMatch}
                 >
@@ -2460,7 +2880,13 @@ export default function ScoringScreen() {
           animationType="fade"
           onRequestClose={() => setShowMatchCompleteModal(false)}
         >
-          <View style={[styles.darkModalOverlay, themed.darkModalOverlay]}>
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
             <View style={[styles.darkModalCard, themed.darkModalCard]}>
               <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
                 <Text style={styles.modalIconText}>🏆</Text>
@@ -2479,6 +2905,7 @@ export default function ScoringScreen() {
               </Text>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.darkPrimaryFullButton}
                 onPress={() => {
                   setShowMatchCompleteModal(false);
@@ -2491,6 +2918,7 @@ export default function ScoringScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[
                   styles.darkOutlineFullButton,
                   themed.darkOutlineFullButton,
@@ -2511,6 +2939,7 @@ export default function ScoringScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[
                   styles.darkOutlineFullButton,
                   themed.darkOutlineFullButton,
@@ -2536,7 +2965,13 @@ export default function ScoringScreen() {
           animationType="fade"
           onRequestClose={() => setNoticeModal(null)}
         >
-          <View style={[styles.darkModalOverlay, themed.darkModalOverlay]}>
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
             <View style={[styles.darkModalCard, themed.darkModalCard]}>
               <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
                 <Text style={styles.modalIconText}>
@@ -2554,6 +2989,7 @@ export default function ScoringScreen() {
               </Text>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.darkPrimaryFullButton}
                 onPress={() => setNoticeModal(null)}
               >
@@ -2564,34 +3000,70 @@ export default function ScoringScreen() {
         </Modal>
 
         <Modal visible={showSetupModal} transparent animationType="slide">
-          <View style={[styles.modalOverlay, themed.modalOverlay]}>
-            <View style={[styles.modalCard, themed.modalCard]}>
+          <KeyboardAvoidingView
+            style={[styles.modalOverlay, themed.modalOverlay, modalInsetsStyle]}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
+            <ScrollView
+              ref={setupModalScrollRef}
+              style={[
+                styles.modalCard,
+                styles.modalScrollableCard,
+                themed.modalCard,
+              ]}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
               <Text style={[styles.modalTitle, themed.modalTitle]}>
                 Opening Details
               </Text>
 
+              <Text style={[styles.modalLabel, themed.modalLabel]}>
+                Batsman 1 <Text style={styles.requiredStar}>*</Text>
+              </Text>
               <TextInput
+                ref={setupBatsman1InputRef}
                 style={[styles.modalInput, themed.modalInput]}
                 placeholder="Batsman 1 name"
                 placeholderTextColor={colors.muted}
                 value={setupBatsman1}
                 onChangeText={setSetupBatsman1}
                 maxLength={30}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={() =>
+                  scrollModalInputIntoView(setupModalScrollRef, 70)
+                }
+                onSubmitEditing={() => setupBatsman2InputRef.current?.focus()}
               />
+
+              <Text style={[styles.modalLabel, themed.modalLabel]}>
+                Batsman 2 <Text style={styles.requiredStar}>*</Text>
+              </Text>
               <TextInput
+                ref={setupBatsman2InputRef}
                 style={[styles.modalInput, themed.modalInput]}
                 placeholder="Batsman 2 name"
                 placeholderTextColor={colors.muted}
                 value={setupBatsman2}
                 onChangeText={setSetupBatsman2}
                 maxLength={30}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={() =>
+                  scrollModalInputIntoView(setupModalScrollRef, 155)
+                }
+                onSubmitEditing={() => setupBowlerInputRef.current?.focus()}
               />
 
               <Text style={[styles.modalLabel, themed.modalLabel]}>
-                Who is on strike?
+                Who is on strike? <Text style={styles.requiredStar}>*</Text>
               </Text>
               <View style={styles.optionRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.choiceButton,
                     themed.choiceButton,
@@ -2599,12 +3071,15 @@ export default function ScoringScreen() {
                     setupStriker === "b1" && themed.choiceActive,
                   ]}
                   onPress={() => setSetupStriker("b1")}
+                  accessibilityLabel={`${setupBatsman1 || "Batsman 1"} is on strike`}
+                  accessibilityState={{ selected: setupStriker === "b1" }}
                 >
                   <Text style={[styles.choiceText, themed.choiceText]}>
                     {setupBatsman1 || "Batsman 1"}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.choiceButton,
                     themed.choiceButton,
@@ -2612,6 +3087,8 @@ export default function ScoringScreen() {
                     setupStriker === "b2" && themed.choiceActive,
                   ]}
                   onPress={() => setSetupStriker("b2")}
+                  accessibilityLabel={`${setupBatsman2 || "Batsman 2"} is on strike`}
+                  accessibilityState={{ selected: setupStriker === "b2" }}
                 >
                   <Text style={[styles.choiceText, themed.choiceText]}>
                     {setupBatsman2 || "Batsman 2"}
@@ -2619,34 +3096,61 @@ export default function ScoringScreen() {
                 </TouchableOpacity>
               </View>
 
+              <Text style={[styles.modalLabel, themed.modalLabel]}>
+                Opening bowler <Text style={styles.requiredStar}>*</Text>
+              </Text>
               <TextInput
-                style={[
-                  styles.modalInput,
-                  themed.modalInput,
-                  styles.bowlerSetupInput,
-                ]}
+                ref={setupBowlerInputRef}
+                style={[styles.modalInput, themed.modalInput]}
                 placeholder="Opening bowler name"
                 placeholderTextColor={colors.muted}
                 value={setupBowler}
                 onChangeText={setSetupBowler}
                 maxLength={30}
+                returnKeyType="done"
+                onFocus={() =>
+                  scrollModalInputIntoView(setupModalScrollRef, 330)
+                }
               />
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.modalPrimaryButton}
                 onPress={startScoring}
               >
                 <Text style={styles.modalPrimaryText}>Start Scoring</Text>
               </TouchableOpacity>
-            </View>
-          </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
         </Modal>
 
-        <Modal visible={showBowlerModal} transparent animationType="slide">
-          <View style={[styles.modalOverlay, themed.modalOverlay]}>
-            <View style={[styles.modalCard, themed.modalCard]}>
+        <Modal
+          visible={showBowlerModal}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowBowlerModal(false)}
+        >
+          <KeyboardAvoidingView
+            style={[styles.modalOverlay, themed.modalOverlay, modalInsetsStyle]}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
+            <ScrollView
+              ref={bowlerModalScrollRef}
+              style={[
+                styles.modalCard,
+                styles.modalScrollableCard,
+                themed.modalCard,
+              ]}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
               <Text style={[styles.modalTitle, themed.modalTitle]}>
                 Over Complete
+              </Text>
+              <Text style={[styles.modalLabel, themed.modalLabel]}>
+                Next bowler <Text style={styles.requiredStar}>*</Text>
               </Text>
               <TextInput
                 style={[styles.modalInput, themed.modalInput]}
@@ -2655,14 +3159,20 @@ export default function ScoringScreen() {
                 value={bowlerInput}
                 onChangeText={setBowlerInput}
                 maxLength={30}
+                returnKeyType="done"
+                onFocus={() =>
+                  scrollModalInputIntoView(bowlerModalScrollRef, 70)
+                }
               />
 
               <View style={styles.suggestionWrap}>
                 {bowlerHistory.map((name) => (
                   <TouchableOpacity
+                    accessibilityRole="button"
                     key={name}
                     style={[styles.suggestionChip, themed.suggestionChip]}
                     onPress={() => setBowlerInput(name)}
+                    accessibilityLabel={`Use ${name} as next bowler`}
                   >
                     <Text
                       style={[styles.suggestionText, themed.suggestionText]}
@@ -2674,29 +3184,48 @@ export default function ScoringScreen() {
               </View>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.modalPrimaryButton}
                 onPress={confirmBowler}
               >
                 <Text style={styles.modalPrimaryText}>OK</Text>
               </TouchableOpacity>
-            </View>
-          </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
         </Modal>
 
-        <Modal visible={showWicketModal} transparent animationType="slide">
-          <View style={[styles.modalOverlay, themed.modalOverlay]}>
+        <Modal
+          visible={showWicketModal}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowWicketModal(false)}
+        >
+          <KeyboardAvoidingView
+            style={[styles.modalOverlay, themed.modalOverlay, modalInsetsStyle]}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
             <ScrollView
-              contentContainerStyle={[styles.modalCard, themed.modalCard]}
+              ref={wicketModalScrollRef}
+              style={[
+                styles.modalCard,
+                styles.modalScrollableCard,
+                themed.modalCard,
+              ]}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
             >
               <Text style={[styles.modalTitle, themed.modalTitle]}>
                 Wicket Details
               </Text>
 
               <Text style={[styles.modalLabel, themed.modalLabel]}>
-                Who got out?
+                Who got out? <Text style={styles.requiredStar}>*</Text>
               </Text>
               <View style={styles.optionRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.choiceButton,
                     themed.choiceButton,
@@ -2704,12 +3233,15 @@ export default function ScoringScreen() {
                     outPlayer === "striker" && themed.choiceActive,
                   ]}
                   onPress={() => setOutPlayer("striker")}
+                  accessibilityLabel={`${striker} is out`}
+                  accessibilityState={{ selected: outPlayer === "striker" }}
                 >
                   <Text style={[styles.choiceText, themed.choiceText]}>
                     {striker}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.choiceButton,
                     themed.choiceButton,
@@ -2719,6 +3251,8 @@ export default function ScoringScreen() {
                   ]}
                   disabled={isOnlyStrikerDismissal(wicketType)}
                   onPress={() => setOutPlayer("nonStriker")}
+                  accessibilityLabel={`${nonStriker} is out`}
+                  accessibilityState={{ selected: outPlayer === "nonStriker" }}
                 >
                   <Text style={[styles.choiceText, themed.choiceText]}>
                     {nonStriker}
@@ -2727,11 +3261,12 @@ export default function ScoringScreen() {
               </View>
 
               <Text style={[styles.modalLabel, themed.modalLabel]}>
-                Dismissal Type
+                Dismissal Type <Text style={styles.requiredStar}>*</Text>
               </Text>
               <View style={styles.wicketGrid}>
                 {wicketOptions.map((item) => (
                   <TouchableOpacity
+                    accessibilityRole="button"
                     key={item.value}
                     style={[
                       styles.wicketOption,
@@ -2756,6 +3291,8 @@ export default function ScoringScreen() {
                         setWicketHelper("");
                       }
                     }}
+                    accessibilityLabel={`Dismissal type ${item.label}`}
+                    accessibilityState={{ selected: wicketType === item.value }}
                   >
                     <Text style={[styles.choiceText, themed.choiceText]}>
                       {item.label}
@@ -2766,8 +3303,12 @@ export default function ScoringScreen() {
 
               <Text style={[styles.modalLabel, themed.modalLabel]}>
                 {wicketHelperLabel}
+                {isManualHelperRequired(wicketType) ? (
+                  <Text style={styles.requiredStar}> *</Text>
+                ) : null}
               </Text>
               <TextInput
+                ref={wicketHelperInputRef}
                 style={[
                   styles.modalInput,
                   themed.modalInput,
@@ -2781,24 +3322,43 @@ export default function ScoringScreen() {
                 onChangeText={setWicketHelper}
                 editable={!isBowlerDismissal(wicketType)}
                 maxLength={30}
+                returnKeyType={
+                  totalWicketsDown + 1 < totalWickets ? "next" : "done"
+                }
+                blurOnSubmit={false}
+                onFocus={() =>
+                  scrollModalInputIntoView(wicketModalScrollRef, 300)
+                }
+                onSubmitEditing={() => {
+                  if (totalWicketsDown + 1 < totalWickets) {
+                    newBatterInputRef.current?.focus();
+                  }
+                }}
               />
 
               {totalWicketsDown + 1 < totalWickets && (
                 <>
                   <Text style={[styles.modalLabel, themed.modalLabel]}>
-                    New batsman
+                    New batter <Text style={styles.requiredStar}>*</Text>
                   </Text>
                   <TextInput
+                    ref={newBatterInputRef}
                     style={[styles.modalInput, themed.modalInput]}
-                    placeholder="New batsman name"
+                    placeholder="New Batsman Name"
+                    placeholderTextColor={colors.muted}
                     value={newBatsmanName}
                     onChangeText={setNewBatsmanName}
                     maxLength={30}
+                    returnKeyType="done"
+                    onFocus={() =>
+                      scrollModalInputIntoView(wicketModalScrollRef, 410)
+                    }
                   />
                 </>
               )}
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.modalPrimaryButton}
                 onPress={confirmWicket}
               >
@@ -2806,29 +3366,48 @@ export default function ScoringScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.modalCancelButton}
                 onPress={() => setShowWicketModal(false)}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
 
-        <Modal visible={showRetireModal} transparent animationType="slide">
-          <View style={[styles.modalOverlay, themed.modalOverlay]}>
+        <Modal
+          visible={showRetireModal}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowRetireModal(false)}
+        >
+          <KeyboardAvoidingView
+            style={[styles.modalOverlay, themed.modalOverlay, modalInsetsStyle]}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
             <ScrollView
-              contentContainerStyle={[styles.modalCard, themed.modalCard]}
+              ref={retireModalScrollRef}
+              style={[
+                styles.modalCard,
+                styles.modalScrollableCard,
+                themed.modalCard,
+              ]}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
             >
               <Text style={[styles.modalTitle, themed.modalTitle]}>
                 Retire Batsman
               </Text>
 
               <Text style={[styles.modalLabel, themed.modalLabel]}>
-                Who retires?
+                Who retires? <Text style={styles.requiredStar}>*</Text>
               </Text>
               <View style={styles.optionRow}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.choiceButton,
                     themed.choiceButton,
@@ -2836,21 +3415,26 @@ export default function ScoringScreen() {
                     retirePlayer === "striker" && themed.choiceActive,
                   ]}
                   onPress={() => setRetirePlayer("striker")}
+                  accessibilityLabel={`Retire ${striker}`}
+                  accessibilityState={{ selected: retirePlayer === "striker" }}
                 >
                   <Text style={[styles.choiceText, themed.choiceText]}>
                     {striker}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[
                     styles.choiceButton,
                     themed.choiceButton,
-                    outPlayer === "nonStriker" && styles.choiceActive,
-                    outPlayer === "nonStriker" && themed.choiceActive,
-                    isOnlyStrikerDismissal(wicketType) && styles.disabledOption,
+                    retirePlayer === "nonStriker" && styles.choiceActive,
+                    retirePlayer === "nonStriker" && themed.choiceActive,
                   ]}
-                  disabled={isOnlyStrikerDismissal(wicketType)}
-                  onPress={() => setOutPlayer("nonStriker")}
+                  onPress={() => setRetirePlayer("nonStriker")}
+                  accessibilityLabel={`Retire ${nonStriker}`}
+                  accessibilityState={{
+                    selected: retirePlayer === "nonStriker",
+                  }}
                 >
                   <Text style={[styles.choiceText, themed.choiceText]}>
                     {nonStriker}
@@ -2858,10 +3442,13 @@ export default function ScoringScreen() {
                 </TouchableOpacity>
               </View>
 
-              <Text style={[styles.modalLabel, themed.modalLabel]}>Reason</Text>
+              <Text style={[styles.modalLabel, themed.modalLabel]}>
+                Reason <Text style={styles.requiredStar}>*</Text>
+              </Text>
               <View style={styles.wicketGrid}>
                 {retireOptions.map((reason) => (
                   <TouchableOpacity
+                    accessibilityRole="button"
                     key={reason}
                     style={[
                       styles.wicketOption,
@@ -2870,6 +3457,8 @@ export default function ScoringScreen() {
                       retireReason === reason && themed.choiceActive,
                     ]}
                     onPress={() => setRetireReason(reason)}
+                    accessibilityLabel={`Retirement reason ${reason}`}
+                    accessibilityState={{ selected: retireReason === reason }}
                   >
                     <Text style={[styles.choiceText, themed.choiceText]}>
                       {reason}
@@ -2879,18 +3468,23 @@ export default function ScoringScreen() {
               </View>
 
               <Text style={[styles.modalLabel, themed.modalLabel]}>
-                New batsman
+                New batsman <Text style={styles.requiredStar}>*</Text>
               </Text>
               <TextInput
                 style={[styles.modalInput, themed.modalInput]}
-                placeholder="New batsman name"
+                placeholder="New Batsman Name"
                 placeholderTextColor={colors.muted}
                 value={retireNewBatsmanName}
                 onChangeText={setRetireNewBatsmanName}
                 maxLength={30}
+                returnKeyType="done"
+                onFocus={() =>
+                  scrollModalInputIntoView(retireModalScrollRef, 300)
+                }
               />
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.modalPrimaryButton}
                 onPress={confirmRetire}
               >
@@ -2898,13 +3492,14 @@ export default function ScoringScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={styles.modalCancelButton}
                 onPress={() => setShowRetireModal(false)}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
             </ScrollView>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       </>
     </SafeAreaView>
@@ -3051,6 +3646,10 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   darkModalCard: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
     backgroundColor: "#0F172A",
     borderRadius: 22,
     padding: 18,
@@ -3131,11 +3730,13 @@ const styles = StyleSheet.create({
   },
   darkModalActionsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     marginTop: 16,
   },
   darkSecondaryButton: {
     flex: 1,
+    minWidth: 130,
     backgroundColor: "#1E293B",
     borderRadius: 14,
     paddingVertical: 13,
@@ -3150,6 +3751,7 @@ const styles = StyleSheet.create({
   },
   darkDangerButton: {
     flex: 1,
+    minWidth: 130,
     backgroundColor: "#DC2626",
     borderRadius: 14,
     paddingVertical: 13,
@@ -3242,6 +3844,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "900",
   },
+  disabledButton: {
+    opacity: 0.55,
+  },
   matchCompleteDarkText: {
     color: "#DCFCE7",
     fontSize: 16,
@@ -3257,7 +3862,25 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 20,
   },
-  modalCard: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 18 },
+  modalCard: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+  },
+  modalStaticContent: {
+    padding: 18,
+  },
+  modalScrollableCard: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  modalScrollContent: {
+    padding: 18,
+    paddingBottom: 16,
+  },
   modalTitle: {
     fontSize: 22,
     fontWeight: "900",
@@ -3270,6 +3893,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 8,
   },
+  requiredStar: {
+    color: "#DC2626",
+  },
   modalInput: {
     borderWidth: 1,
     borderColor: "#D1D5DB",
@@ -3279,9 +3905,10 @@ const styles = StyleSheet.create({
     color: "#111827",
     marginBottom: 10,
   },
-  optionRow: { flexDirection: "row", gap: 10 },
+  optionRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   choiceButton: {
     flex: 1,
+    minWidth: 120,
     borderWidth: 1,
     borderColor: "#D1D5DB",
     borderRadius: 10,
@@ -3845,6 +4472,30 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "900",
   },
+  darkSecondaryFullButton: {
+    minHeight: 48,
+    borderRadius: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  exitActionRow: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 18,
+  },
+  exitActionButton: {
+    flex: 1,
+    minWidth: 130,
+    marginTop: 0,
+  },
+  disabledAction: {
+    opacity: 0.55,
+  },
   deliveryGrid: {
     flexDirection: "row",
     flexWrap: "nowrap",
@@ -3853,7 +4504,7 @@ const styles = StyleSheet.create({
   },
   deliveryButton: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 48,
     backgroundColor: "#FEF3C7",
     borderRadius: 10,
     borderWidth: 1,
@@ -3888,7 +4539,7 @@ const styles = StyleSheet.create({
   },
   wicketDeliveryButton: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 48,
     backgroundColor: "#7F1D1D",
     borderRadius: 10,
     borderWidth: 1,
@@ -3917,12 +4568,15 @@ const styles = StyleSheet.create({
     padding: 8,
     marginBottom: 7,
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 7,
     borderWidth: 1,
     borderColor: "#334155",
   },
   quickActionButton: {
     flex: 1,
+    minWidth: 82,
+    minHeight: 48,
     backgroundColor: "#0F172A",
     borderRadius: 10,
     paddingVertical: 4, // reduced from 7
@@ -4017,6 +4671,7 @@ const styles = StyleSheet.create({
   },
   inningsActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginTop: 0,
     marginBottom: 2,
@@ -4024,6 +4679,7 @@ const styles = StyleSheet.create({
   },
   scorecardActionButton: {
     flex: 1,
+    minWidth: 100,
     minHeight: 52,
     backgroundColor: "#F8FAFC",
     borderRadius: 12,
@@ -4034,6 +4690,7 @@ const styles = StyleSheet.create({
   },
   partnershipActionButton: {
     flex: 1.45,
+    minWidth: 140,
     minHeight: 58,
     backgroundColor: "#FACC15",
     borderRadius: 14,
@@ -4065,6 +4722,7 @@ const styles = StyleSheet.create({
   },
   endInningsActionButton: {
     flex: 1,
+    minWidth: 100,
     minHeight: 52,
     backgroundColor: "#DC2626",
     borderRadius: 12,

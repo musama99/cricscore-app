@@ -1,27 +1,40 @@
 import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 
-import { ThemeProvider } from "@/utils/theme-context";
+import { ThemeProvider, useAppTheme } from "@/utils/theme-context";
+
+function AppNavigator() {
+  const { isDark } = useAppTheme();
+
+  return (
+    <>
+      <StatusBar style={isDark ? "light" : "dark"} />
+
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="create-match" />
+        <Stack.Screen name="toss" />
+        <Stack.Screen name="scoring" />
+        <Stack.Screen name="scorecard" />
+        <Stack.Screen name="match-history" />
+        <Stack.Screen name="match-summary" />
+        <Stack.Screen name="splash_old" />
+        <Stack.Screen name="home" />
+        <Stack.Screen name="help-guide" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="about" />
+        <Stack.Screen name="match-poster" />
+        <Stack.Screen name="pdf-preview" />
+      </Stack>
+    </>
+  );
+}
 
 export default function RootLayout() {
   return (
     <ThemeProvider>
-      <Stack>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="create-match" options={{ headerShown: false }} />
-        <Stack.Screen name="toss" options={{ headerShown: false }} />
-        <Stack.Screen name="scoring" options={{ headerShown: false }} />
-        <Stack.Screen name="scorecard" options={{ headerShown: false }} />
-        <Stack.Screen name="match-history" options={{ headerShown: false }} />
-        <Stack.Screen name="match-summary" options={{ headerShown: false }} />
-        <Stack.Screen name="splash_old" options={{ headerShown: false }} />
-        <Stack.Screen name="home" options={{ headerShown: false }} />
-        <Stack.Screen name="help-guide" options={{ headerShown: false }} />
-        <Stack.Screen name="settings" options={{ headerShown: false }} />
-        <Stack.Screen name="about" options={{ headerShown: false }} />
-        <Stack.Screen name="match-poster" options={{ headerShown: false }} />
-        <Stack.Screen name="pdf-preview" options={{ headerShown: false }} />
-      </Stack>
+      <AppNavigator />
     </ThemeProvider>
   );
 }

@@ -1,10 +1,12 @@
+import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
-  Dimensions,
+  useWindowDimensions,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -12,7 +14,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import Svg, {
   Circle,
   Line,
@@ -157,11 +162,21 @@ function shouldShowXAxisLabel(index: number, total: number) {
   return index === 0 || index === total - 1 || index % interval === 0;
 }
 
-function ManhattanChart({ data }: { data: OverScore[] }) {
+function ManhattanChart({
+  data,
+  chartWidth,
+}: {
+  data: OverScore[];
+  chartWidth: number;
+}) {
   const { colors, isDark } = useAppTheme();
   const chartCardStyle = [
     styles.chartCard,
-    { backgroundColor: colors.screen, borderColor: colors.border },
+    {
+      width: chartWidth,
+      backgroundColor: colors.screen,
+      borderColor: colors.border,
+    },
   ];
   const chartTextColor = colors.text;
   const chartMutedColor = colors.muted;
@@ -186,9 +201,9 @@ function ManhattanChart({ data }: { data: OverScore[] }) {
   const chartPaddingBottom = 34;
   const chartPaddingLeft = 42;
   const chartPaddingRight = 12;
-  const chartWidth = Math.max(320, Dimensions.get("window").width - 52);
+  const svgWidth = Math.max(chartWidth - 24, 256);
   const plotHeight = chartHeight - chartPaddingTop - chartPaddingBottom;
-  const plotWidth = chartWidth - chartPaddingLeft - chartPaddingRight;
+  const plotWidth = svgWidth - chartPaddingLeft - chartPaddingRight;
   const maxRuns = Math.max(1, ...data.map((item) => item.runs));
   const yAxisMax = getChartYAxisMax(maxRuns, 6);
   const yTicks = [0, Math.ceil(yAxisMax / 2), yAxisMax];
@@ -203,7 +218,7 @@ function ManhattanChart({ data }: { data: OverScore[] }) {
         Runs scored in each over
       </Text>
 
-      <Svg width={chartWidth} height={chartHeight}>
+      <Svg width={svgWidth} height={chartHeight}>
         {yTicks.map((tick) => {
           const tickY = baselineY - (tick / yAxisMax) * plotHeight;
           return (
@@ -211,7 +226,7 @@ function ManhattanChart({ data }: { data: OverScore[] }) {
               <Line
                 x1={chartPaddingLeft - 8}
                 y1={tickY}
-                x2={chartWidth - chartPaddingRight}
+                x2={svgWidth - chartPaddingRight}
                 y2={tickY}
                 stroke={tick === 0 ? chartAxisColor : chartGridColor}
                 strokeWidth="1"
@@ -322,11 +337,21 @@ function ManhattanChart({ data }: { data: OverScore[] }) {
   );
 }
 
-function WormChart({ data }: { data: WormPoint[] }) {
+function WormChart({
+  data,
+  chartWidth,
+}: {
+  data: WormPoint[];
+  chartWidth: number;
+}) {
   const { colors, isDark } = useAppTheme();
   const chartCardStyle = [
     styles.chartCard,
-    { backgroundColor: colors.screen, borderColor: colors.border },
+    {
+      width: chartWidth,
+      backgroundColor: colors.screen,
+      borderColor: colors.border,
+    },
   ];
   const chartTextColor = colors.text;
   const chartMutedColor = colors.muted;
@@ -351,9 +376,9 @@ function WormChart({ data }: { data: WormPoint[] }) {
   const chartPaddingBottom = 34;
   const chartPaddingLeft = 42;
   const chartPaddingRight = 12;
-  const chartWidth = Math.max(320, Dimensions.get("window").width - 52);
+  const svgWidth = Math.max(chartWidth - 24, 256);
   const plotHeight = chartHeight - chartPaddingTop - chartPaddingBottom;
-  const plotWidth = chartWidth - chartPaddingLeft - chartPaddingRight;
+  const plotWidth = svgWidth - chartPaddingLeft - chartPaddingRight;
   const maxRuns = Math.max(1, ...data.map((item) => item.runs));
   const yAxisMax = getChartYAxisMax(maxRuns, 10);
   const yTicks = [0, Math.ceil(yAxisMax / 2), yAxisMax];
@@ -380,7 +405,7 @@ function WormChart({ data }: { data: WormPoint[] }) {
         Match progression
       </Text>
 
-      <Svg width={chartWidth} height={chartHeight}>
+      <Svg width={svgWidth} height={chartHeight}>
         {yTicks.map((tick) => {
           const tickY = baselineY - (tick / yAxisMax) * plotHeight;
           return (
@@ -388,7 +413,7 @@ function WormChart({ data }: { data: WormPoint[] }) {
               <Line
                 x1={chartPaddingLeft - 10}
                 y1={tickY}
-                x2={chartWidth - chartPaddingRight}
+                x2={svgWidth - chartPaddingRight}
                 y2={tickY}
                 stroke={tick === 0 ? chartAxisColor : chartGridColor}
                 strokeWidth="1"
@@ -531,7 +556,10 @@ const formatDismissal = (ball: Ball) => {
 
 export default function ScorecardScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const params = useLocalSearchParams();
+  const routeMatchId = String(params.matchId || "");
 
   useEffect(() => {
     const backAction = () => {
@@ -647,12 +675,41 @@ export default function ScorecardScreen() {
   const [noticeIcon, setNoticeIcon] = useState("✅");
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeMessage, setNoticeMessage] = useState("");
+  const [noticeCanOpenSettings, setNoticeCanOpenSettings] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
-  const showNotice = (icon: string, title: string, message: string) => {
+  const showNotice = (
+    icon: string,
+    title: string,
+    message: string,
+    canOpenSettings = false,
+  ) => {
     setNoticeIcon(icon);
     setNoticeTitle(title);
     setNoticeMessage(message);
+    setNoticeCanOpenSettings(canOpenSettings);
     setNoticeVisible(true);
+  };
+
+  const closeNotice = () => {
+    setNoticeVisible(false);
+    setNoticeCanOpenSettings(false);
+  };
+
+  const openAppSettings = async () => {
+    closeNotice();
+
+    try {
+      await Linking.openSettings();
+    } catch (error) {
+      console.log("Open settings error", error);
+      showNotice(
+        "⚠️",
+        "Settings Unavailable",
+        "Could not open app settings. Please open Android Settings and allow photo access for CricScore.",
+      );
+    }
   };
 
   const waitForExportView = () =>
@@ -682,8 +739,13 @@ export default function ScorecardScreen() {
   };
 
   const shareScorecardImage = async () => {
+    if (isSharing || isSaving) return;
+
+    let uri: string | null = null;
+    setIsSharing(true);
+
     try {
-      const uri = await captureScorecardImage();
+      uri = await captureScorecardImage();
       const canShare = await Sharing.isAvailableAsync();
 
       if (!canShare) {
@@ -703,25 +765,45 @@ export default function ScorecardScreen() {
         "Share Failed",
         "Could not create or share the scorecard image.",
       );
+    } finally {
+      if (uri) {
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+      }
+      setIsSharing(false);
     }
   };
 
   const saveScorecardImage = async () => {
+    if (isSaving || isSharing) return;
+
+    let uri: string | null = null;
+    setIsSaving(true);
+
     try {
       const permission = await MediaLibrary.requestPermissionsAsync(true, [
         "photo",
       ]);
 
       if (!permission.granted) {
-        showNotice(
-          "⚠️",
-          "Permission Required",
-          "Please allow media permission to save the image.",
-        );
+        if (permission.canAskAgain === false) {
+          showNotice(
+            "⚠️",
+            "Permission Blocked",
+            "Photo access is blocked for CricScore. Open app settings, allow photo access, and then try saving the scorecard again.",
+            true,
+          );
+        } else {
+          showNotice(
+            "⚠️",
+            "Permission Required",
+            "Please allow photo access to save the scorecard image.",
+          );
+        }
+
         return;
       }
 
-      const uri = await captureScorecardImage();
+      uri = await captureScorecardImage();
       await MediaLibrary.saveToLibraryAsync(uri);
 
       showNotice(
@@ -736,6 +818,11 @@ export default function ScorecardScreen() {
         "Save Failed",
         "Could not create or save the scorecard image.",
       );
+    } finally {
+      if (uri) {
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+      }
+      setIsSaving(false);
     }
   };
 
@@ -1188,6 +1275,7 @@ export default function ScorecardScreen() {
     router.replace({
       pathname: "/scoring",
       params: {
+        matchId: routeMatchId,
         matchName: firstInningsData.matchName,
         battingTeam: firstInningsData.bowlingTeam,
         bowlingTeam: firstInningsData.battingTeam,
@@ -1263,9 +1351,14 @@ export default function ScorecardScreen() {
     });
   };
 
+  const chartWidth = Math.min(
+    Math.max(width - 32, 280),
+    900,
+  );
+
   const exportImageWidth = Math.min(
     430,
-    Math.max(320, Dimensions.get("window").width - 28),
+    Math.max(320, width - 28),
   );
 
   const renderExportHeroCard = () => (
@@ -1791,7 +1884,11 @@ export default function ScorecardScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
-        >
+          accessibilityLabel="Go back"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -1810,7 +1907,11 @@ export default function ScorecardScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.replace("/home")}
-        >
+          accessibilityLabel="Go home"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -1818,7 +1919,12 @@ export default function ScorecardScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { backgroundColor: colors.background },
+          {
+            width: "100%",
+            maxWidth: 1100,
+            alignSelf: "center",
+            backgroundColor: colors.background,
+          },
         ]}
       >
         <View
@@ -1861,7 +1967,9 @@ export default function ScorecardScreen() {
                       },
                     ]}
                     onPress={() => setSelectedInnings("first")}
-                  >
+                  
+  accessibilityRole="button"
+>
                     <Text
                       style={[
                         styles.inningsTabText,
@@ -1887,7 +1995,9 @@ export default function ScorecardScreen() {
                       },
                     ]}
                     onPress={() => setSelectedInnings("second")}
-                  >
+                  
+  accessibilityRole="button"
+>
                     <Text
                       style={[
                         styles.inningsTabText,
@@ -2066,7 +2176,9 @@ export default function ScorecardScreen() {
                       <TouchableOpacity
                         style={styles.scorecardSummaryButton}
                         onPress={goToMatchSummary}
-                      >
+                      
+  accessibilityRole="button"
+>
                         <Text style={styles.scorecardSummaryButtonText}>
                           View Match Summary
                         </Text>
@@ -2115,7 +2227,9 @@ export default function ScorecardScreen() {
                         },
                       ]}
                       onPress={() => setActiveSection(item.key)}
-                    >
+                    
+  accessibilityRole="button"
+>
                       <View style={styles.sectionTabInner}>
                         <Text style={styles.sectionTabIcon}>{item.icon}</Text>
                         <Text
@@ -2872,8 +2986,8 @@ export default function ScorecardScreen() {
                     )}
                   </View>
 
-                  <ManhattanChart data={manhattanData} />
-                  <WormChart data={wormData} />
+                  <ManhattanChart data={manhattanData} chartWidth={chartWidth} />
+                  <WormChart data={wormData} chartWidth={chartWidth} />
                 </>
               ) : null}
             </>
@@ -2884,8 +2998,14 @@ export default function ScorecardScreen() {
           <TouchableOpacity
             style={[styles.exportButton, { backgroundColor: colors.primary }]}
             onPress={shareScorecardImage}
-          >
-            <Text style={styles.exportButtonText}>📤 Share Image</Text>
+            disabled={isSaving || isSharing}
+            accessibilityLabel="Share scorecard image"
+          
+  accessibilityRole="button"
+>
+            <Text style={styles.exportButtonText}>
+              {isSharing ? "Sharing..." : "📤 Share Image"}
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -2897,14 +3017,18 @@ export default function ScorecardScreen() {
               },
             ]}
             onPress={saveScorecardImage}
-          >
+            disabled={isSaving || isSharing}
+            accessibilityLabel="Save scorecard image"
+          
+  accessibilityRole="button"
+>
             <Text
               style={[
                 styles.exportOutlineButtonText,
                 { color: colors.primaryLight },
               ]}
             >
-              💾 Save Image
+              {isSaving ? "Saving..." : "💾 Save Image"}
             </Text>
           </TouchableOpacity>
 
@@ -2918,7 +3042,9 @@ export default function ScorecardScreen() {
                 },
               ]}
               onPress={openPdfPreview}
-            >
+            
+  accessibilityRole="button"
+>
               <Text
                 style={[
                   styles.exportOutlineButtonText,
@@ -2938,14 +3064,29 @@ export default function ScorecardScreen() {
               { backgroundColor: colors.primary },
             ]}
             onPress={startSecondInningsFromScorecard}
-          >
+          
+  accessibilityRole="button"
+>
             <Text style={styles.startSecondButtonText}>Start 2nd Innings</Text>
           </TouchableOpacity>
         ) : null}
       </ScrollView>
 
-      <Modal visible={noticeVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={noticeVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNotice}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: Math.max(insets.top, 16),
+              paddingBottom: Math.max(insets.bottom, 16),
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalCard,
@@ -2960,12 +3101,54 @@ export default function ScorecardScreen() {
               {noticeMessage}
             </Text>
 
-            <TouchableOpacity
-              style={[styles.modalButton, { backgroundColor: colors.primary }]}
-              onPress={() => setNoticeVisible(false)}
-            >
-              <Text style={styles.modalButtonText}>OK</Text>
-            </TouchableOpacity>
+            {noticeCanOpenSettings ? (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.modalButton,
+                    { backgroundColor: colors.primary },
+                  ]}
+                  onPress={openAppSettings}
+                
+  accessibilityRole="button"
+>
+                  <Text style={styles.modalButtonText}>Open Settings</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.modalButton,
+                    {
+                      marginTop: 10,
+                      backgroundColor: colors.screen,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                    },
+                  ]}
+                  onPress={closeNotice}
+                
+  accessibilityRole="button"
+>
+                  <Text
+                    style={[styles.modalButtonText, { color: colors.text }]}
+                  >
+                    Not Now
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: colors.primary },
+                ]}
+                onPress={closeNotice}
+              
+  accessibilityRole="button"
+>
+                <Text style={styles.modalButtonText}>OK</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </Modal>
@@ -3217,6 +3400,7 @@ const styles = StyleSheet.create({
   },
 
   chartCard: {
+    alignSelf: "center",
     backgroundColor: "#0F172A",
     borderRadius: 14,
     padding: 12,
@@ -3632,6 +3816,7 @@ const styles = StyleSheet.create({
   },
   exportActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     marginTop: 14,
   },
@@ -3663,9 +3848,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.75)",
     justifyContent: "center",
-    padding: 20,
+    paddingHorizontal: 20,
   },
   modalCard: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
     borderRadius: 22,
     padding: 22,
     borderWidth: 1,

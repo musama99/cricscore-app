@@ -1,6 +1,8 @@
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useRef, useState, type RefObject } from "react";
 import {
+  BackHandler,
+  findNodeHandle,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -9,20 +11,26 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { useAppTheme } from "@/utils/theme-context";
 
 const TEAM_NAME_MIN = 2;
-const TEAM_NAME_MAX = 50;
+const TEAM_NAME_MAX = 25;
 const OVERS_MIN = 1;
 const OVERS_MAX = 100;
 const WICKETS_MIN = 1;
 const WICKETS_MAX = 20;
 
 const onlyNumbers = (value: string) => value.replace(/[^0-9]/g, "");
+
+const normalizeName = (value: string) => value.trim().replace(/\s+/g, " ");
 
 const isValidLength = (value: string, min: number, max: number) => {
   const text = value.trim();
@@ -31,6 +39,9 @@ const isValidLength = (value: string, min: number, max: number) => {
 
 export default function CreateMatchScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const isCompactLayout = width < 380;
 
   const [matchName, setMatchName] = useState("");
   const [teamA, setTeamA] = useState("");
@@ -44,6 +55,74 @@ export default function CreateMatchScreen() {
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeMessage, setNoticeMessage] = useState("");
   const [noticeIcon, setNoticeIcon] = useState("⚠️");
+  const [pendingExit, setPendingExit] = useState<"back" | "home" | null>(null);
+  const scrollViewRef = useRef<ScrollView>(null);
+  const matchNameInputRef = useRef<TextInput>(null);
+  const teamAInputRef = useRef<TextInput>(null);
+  const teamBInputRef = useRef<TextInput>(null);
+  const oversInputRef = useRef<TextInput>(null);
+  const wicketsInputRef = useRef<TextInput>(null);
+
+  const scrollInputAboveKeyboard = (inputRef: RefObject<TextInput | null>) => {
+    setTimeout(() => {
+      const inputHandle = findNodeHandle(inputRef.current);
+
+      if (!inputHandle) {
+        return;
+      }
+
+      scrollViewRef.current?.scrollResponderScrollNativeHandleToKeyboard(
+        inputHandle,
+        110,
+        true,
+      );
+    }, 120);
+  };
+
+  const hasFormProgress =
+    normalizeName(matchName).length > 0 ||
+    normalizeName(teamA).length > 0 ||
+    normalizeName(teamB).length > 0 ||
+    overs.trim().length > 0 ||
+    wickets.trim().length > 0 ||
+    tossWinner !== "" ||
+    chooseTo !== "";
+
+  const leaveScreen = useCallback((destination: "back" | "home") => {
+    setPendingExit(null);
+
+    if (destination === "home") {
+      router.replace("/home");
+    } else {
+      router.back();
+    }
+  }, []);
+
+  const requestExit = useCallback(
+    (destination: "back" | "home") => {
+      if (hasFormProgress) {
+        setPendingExit(destination);
+        return;
+      }
+
+      leaveScreen(destination);
+    },
+    [hasFormProgress, leaveScreen],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener(
+        "hardwareBackPress",
+        () => {
+          requestExit("back");
+          return true;
+        },
+      );
+
+      return () => subscription.remove();
+    }, [requestExit]),
+  );
 
   const showNotice = (title: string, message: string, icon = "⚠️") => {
     setNoticeTitle(title);
@@ -77,10 +156,13 @@ export default function CreateMatchScreen() {
   ];
 
   const handleStartMatch = () => {
+    const normalizedMatchName = normalizeName(matchName);
+    const normalizedTeamA = normalizeName(teamA);
+    const normalizedTeamB = normalizeName(teamB);
     const finalOvers = overs.trim() || "20";
     const finalWickets = wickets.trim() || "10";
 
-    if (!isValidLength(matchName, 2, 50)) {
+    if (!isValidLength(normalizedMatchName, 2, 50)) {
       showNotice(
         "Invalid Match Name",
         "Match name must be between 2 and 50 characters.",
@@ -88,7 +170,7 @@ export default function CreateMatchScreen() {
       return;
     }
 
-    if (!isValidLength(teamA, TEAM_NAME_MIN, TEAM_NAME_MAX)) {
+    if (!isValidLength(normalizedTeamA, TEAM_NAME_MIN, TEAM_NAME_MAX)) {
       showNotice(
         "Invalid Team A",
         "Team A name must be between 2 and 25 characters.",
@@ -96,7 +178,7 @@ export default function CreateMatchScreen() {
       return;
     }
 
-    if (!isValidLength(teamB, TEAM_NAME_MIN, TEAM_NAME_MAX)) {
+    if (!isValidLength(normalizedTeamB, TEAM_NAME_MIN, TEAM_NAME_MAX)) {
       showNotice(
         "Invalid Team B",
         "Team B name must be between 2 and 25 characters.",
@@ -104,7 +186,7 @@ export default function CreateMatchScreen() {
       return;
     }
 
-    if (teamA.trim().toLowerCase() === teamB.trim().toLowerCase()) {
+    if (normalizedTeamA.toLowerCase() === normalizedTeamB.toLowerCase()) {
       showNotice("Invalid Teams", "Team A and Team B names must be different.");
       return;
     }
@@ -136,25 +218,26 @@ export default function CreateMatchScreen() {
       return;
     }
 
-    const tossWinnerName = tossWinner === "teamA" ? teamA.trim() : teamB.trim();
+    const tossWinnerName =
+      tossWinner === "teamA" ? normalizedTeamA : normalizedTeamB;
 
     let battingTeam = "";
     let bowlingTeam = "";
 
     if (chooseTo === "bat") {
       battingTeam = tossWinnerName;
-      bowlingTeam = tossWinner === "teamA" ? teamB.trim() : teamA.trim();
+      bowlingTeam = tossWinner === "teamA" ? normalizedTeamB : normalizedTeamA;
     } else {
       bowlingTeam = tossWinnerName;
-      battingTeam = tossWinner === "teamA" ? teamB.trim() : teamA.trim();
+      battingTeam = tossWinner === "teamA" ? normalizedTeamB : normalizedTeamA;
     }
 
     router.push({
       pathname: "/scoring",
       params: {
-        matchName: matchName.trim(),
-        teamA: teamA.trim(),
-        teamB: teamB.trim(),
+        matchName: normalizedMatchName,
+        teamA: normalizedTeamA,
+        teamB: normalizedTeamB,
         overs: finalOvers,
         wickets: finalWickets,
         tossWinner: tossWinnerName,
@@ -171,7 +254,7 @@ export default function CreateMatchScreen() {
     >
       <KeyboardAvoidingView
         style={[styles.keyboardView, { backgroundColor: colors.background }]}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <View
           style={[
@@ -183,11 +266,13 @@ export default function CreateMatchScreen() {
           ]}
         >
           <TouchableOpacity
+            accessibilityRole="button"
             style={[
               styles.headerBtn,
               { backgroundColor: colors.screen, borderColor: colors.border },
             ]}
-            onPress={() => router.back()}
+            onPress={() => requestExit("back")}
+            hitSlop={10}
           >
             <Text style={[styles.headerBtnText, { color: colors.text }]}>
               ‹
@@ -199,20 +284,32 @@ export default function CreateMatchScreen() {
           </Text>
 
           <TouchableOpacity
+            accessibilityRole="button"
             style={[
               styles.headerBtn,
               { backgroundColor: colors.screen, borderColor: colors.border },
             ]}
-            onPress={() => router.replace("/home")}
+            onPress={() => requestExit("home")}
+            hitSlop={10}
           >
             <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
           </TouchableOpacity>
         </View>
 
         <ScrollView
+          ref={scrollViewRef}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.container}
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={[
+            styles.container,
+            {
+              width: "100%",
+              maxWidth: 720,
+              alignSelf: "center",
+              paddingBottom: Math.max(insets.bottom + 140, 160),
+            },
+          ]}
         >
           <View
             style={[
@@ -256,12 +353,17 @@ export default function CreateMatchScreen() {
             <View style={styles.inputWrap}>
               <Text style={styles.inputEmoji}>🏆</Text>
               <TextInput
+                ref={matchNameInputRef}
                 style={inputStyle}
                 placeholder="Sunday League Final"
                 placeholderTextColor={colors.muted}
                 value={matchName}
                 onChangeText={setMatchName}
                 maxLength={50}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={() => scrollInputAboveKeyboard(matchNameInputRef)}
+                onSubmitEditing={() => teamAInputRef.current?.focus()}
               />
             </View>
 
@@ -271,12 +373,17 @@ export default function CreateMatchScreen() {
             <View style={styles.inputWrap}>
               <Text style={styles.inputEmoji}>👥</Text>
               <TextInput
+                ref={teamAInputRef}
                 style={inputStyle}
                 placeholder="Titans XI"
                 placeholderTextColor={colors.muted}
                 value={teamA}
                 onChangeText={setTeamA}
                 maxLength={25}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={() => scrollInputAboveKeyboard(teamAInputRef)}
+                onSubmitEditing={() => teamBInputRef.current?.focus()}
               />
             </View>
 
@@ -286,23 +393,31 @@ export default function CreateMatchScreen() {
             <View style={styles.inputWrap}>
               <Text style={styles.inputEmoji}>👥</Text>
               <TextInput
+                ref={teamBInputRef}
                 style={inputStyle}
                 placeholder="Warriors XI"
                 placeholderTextColor={colors.muted}
                 value={teamB}
                 onChangeText={setTeamB}
                 maxLength={25}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={() => scrollInputAboveKeyboard(teamBInputRef)}
+                onSubmitEditing={() => oversInputRef.current?.focus()}
               />
             </View>
 
-            <View style={styles.row}>
-              <View style={styles.half}>
+            <View style={[styles.row, isCompactLayout && styles.rowCompact]}>
+              <View
+                style={[styles.half, isCompactLayout && styles.halfCompact]}
+              >
                 <Text style={[styles.label, { color: colors.text }]}>
                   Total Overs
                 </Text>
                 <View style={styles.inputWrap}>
                   <Text style={styles.inputEmoji}>⏱️</Text>
                   <TextInput
+                    ref={oversInputRef}
                     style={inputStyle}
                     placeholder="20"
                     placeholderTextColor={colors.muted}
@@ -310,17 +425,24 @@ export default function CreateMatchScreen() {
                     maxLength={3}
                     value={overs}
                     onChangeText={(text) => setOvers(onlyNumbers(text))}
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onFocus={() => scrollInputAboveKeyboard(oversInputRef)}
+                    onSubmitEditing={() => wicketsInputRef.current?.focus()}
                   />
                 </View>
               </View>
 
-              <View style={styles.half}>
+              <View
+                style={[styles.half, isCompactLayout && styles.halfCompact]}
+              >
                 <Text style={[styles.label, { color: colors.text }]}>
                   Total Wickets
                 </Text>
                 <View style={styles.inputWrap}>
                   <Text style={styles.inputEmoji}>🎯</Text>
                   <TextInput
+                    ref={wicketsInputRef}
                     style={inputStyle}
                     placeholder="10"
                     placeholderTextColor={colors.muted}
@@ -328,6 +450,8 @@ export default function CreateMatchScreen() {
                     maxLength={2}
                     value={wickets}
                     onChangeText={(text) => setWickets(onlyNumbers(text))}
+                    returnKeyType="done"
+                    onFocus={() => scrollInputAboveKeyboard(wicketsInputRef)}
                   />
                 </View>
               </View>
@@ -360,8 +484,11 @@ export default function CreateMatchScreen() {
 
             <View style={styles.optionRow}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={optionStyle(tossWinner === "teamA")}
                 onPress={() => setTossWinner("teamA")}
+                accessibilityLabel={`${teamA.trim() || "Team A"} won the toss`}
+                accessibilityState={{ selected: tossWinner === "teamA" }}
               >
                 <Text style={styles.optionEmoji}>🏆</Text>
                 <Text style={optionTextStyle(tossWinner === "teamA")}>
@@ -370,8 +497,11 @@ export default function CreateMatchScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={optionStyle(tossWinner === "teamB")}
                 onPress={() => setTossWinner("teamB")}
+                accessibilityLabel={`${teamB.trim() || "Team B"} won the toss`}
+                accessibilityState={{ selected: tossWinner === "teamB" }}
               >
                 <Text style={styles.optionEmoji}>🏆</Text>
                 <Text style={optionTextStyle(tossWinner === "teamB")}>
@@ -386,16 +516,22 @@ export default function CreateMatchScreen() {
 
             <View style={styles.optionRow}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={optionStyle(chooseTo === "bat")}
                 onPress={() => setChooseTo("bat")}
+                accessibilityLabel="Choose to bat"
+                accessibilityState={{ selected: chooseTo === "bat" }}
               >
                 <Text style={styles.optionEmoji}>🏏</Text>
                 <Text style={optionTextStyle(chooseTo === "bat")}>Bat</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 style={optionStyle(chooseTo === "bowl")}
                 onPress={() => setChooseTo("bowl")}
+                accessibilityLabel="Choose to bowl"
+                accessibilityState={{ selected: chooseTo === "bowl" }}
               >
                 <Text style={styles.optionEmoji}>🥎</Text>
                 <Text style={optionTextStyle(chooseTo === "bowl")}>Bowl</Text>
@@ -404,6 +540,7 @@ export default function CreateMatchScreen() {
           </View>
 
           <TouchableOpacity
+            accessibilityRole="button"
             style={[styles.startButton, { backgroundColor: colors.primary }]}
             onPress={handleStartMatch}
           >
@@ -413,8 +550,21 @@ export default function CreateMatchScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <Modal visible={noticeVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={noticeVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNoticeVisible(false)}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: insets.top + 20,
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalCard,
@@ -433,11 +583,73 @@ export default function CreateMatchScreen() {
             </Text>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={[styles.modalButton, { backgroundColor: colors.primary }]}
               onPress={() => setNoticeVisible(false)}
             >
               <Text style={styles.modalButtonText}>OK</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={pendingExit !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPendingExit(null)}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: insets.top + 20,
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: colors.screen,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Text style={styles.modalIcon}>📝</Text>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Leave Match Setup?
+            </Text>
+            <Text style={[styles.modalMessage, { color: colors.muted }]}>
+              Your current match details have not been started and will be
+              discarded.
+            </Text>
+
+            <View style={styles.exitActions}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={[
+                  styles.exitCancelButton,
+                  { borderColor: colors.border, backgroundColor: colors.card },
+                ]}
+                onPress={() => setPendingExit(null)}
+                accessibilityLabel="Continue editing match setup"
+              >
+                <Text style={[styles.exitCancelText, { color: colors.text }]}>
+                  Continue Editing
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={styles.exitLeaveButton}
+                onPress={() => pendingExit && leaveScreen(pendingExit)}
+                accessibilityLabel="Discard match setup and leave"
+              >
+                <Text style={styles.exitLeaveText}>Discard & Leave</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -541,6 +753,7 @@ const styles = StyleSheet.create({
 
   optionButton: {
     flex: 1,
+    minWidth: 130,
     borderWidth: 1,
     borderRadius: 13,
     paddingVertical: 9,
@@ -611,12 +824,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
   },
+  rowCompact: {
+    flexDirection: "column",
+  },
   half: {
     flex: 1,
+  },
+  halfCompact: {
+    flex: 0,
+    width: "100%",
   },
 
   optionRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
   },
 
@@ -644,9 +865,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.75)",
     justifyContent: "center",
-    padding: 20,
+    alignItems: "center",
+    paddingHorizontal: 20,
   },
   modalCard: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
     borderRadius: 24,
     padding: 22,
     borderWidth: 1,
@@ -678,6 +904,38 @@ const styles = StyleSheet.create({
   modalButtonText: {
     color: "#FFFFFF",
     fontSize: 15,
+    fontWeight: "900",
+  },
+  exitActions: {
+    width: "100%",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 20,
+  },
+  exitCancelButton: {
+    flex: 1,
+    minWidth: 140,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+  exitCancelText: {
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  exitLeaveButton: {
+    flex: 1,
+    minWidth: 140,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    backgroundColor: "#DC2626",
+  },
+  exitLeaveText: {
+    color: "#FFFFFF",
+    fontSize: 14,
     fontWeight: "900",
   },
   requiredStar: {

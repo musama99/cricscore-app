@@ -1,7 +1,18 @@
-import React, { createContext, useContext, useMemo, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useColorScheme } from "react-native";
 
 type ThemeMode = "dark" | "light";
+export type ThemePreference = "system" | ThemeMode;
+
+const THEME_PREFERENCE_KEY = "CRICSCORE_THEME_PREFERENCE";
 
 const darkColors = {
   background: "#020617",
@@ -31,34 +42,76 @@ const lightColors = {
 
 type ThemeContextValue = {
   mode: ThemeMode;
+  preference: ThemePreference;
   isDark: boolean;
   colors: typeof darkColors;
+  setThemePreference: (preference: ThemePreference) => Promise<void>;
   toggleTheme: () => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+const isThemePreference = (value: string | null): value is ThemePreference =>
+  value === "system" || value === "light" || value === "dark";
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemTheme = useColorScheme();
+  const [preference, setPreference] = useState<ThemePreference>("system");
 
-  const defaultMode: ThemeMode = systemTheme === "dark" ? "dark" : "light";
+  useEffect(() => {
+    let isMounted = true;
 
-  const [manualMode, setManualMode] = useState<ThemeMode | null>(null);
+    const restorePreference = async () => {
+      try {
+        const savedPreference = await AsyncStorage.getItem(
+          THEME_PREFERENCE_KEY,
+        );
 
-  const mode = manualMode || defaultMode;
+        if (isMounted && isThemePreference(savedPreference)) {
+          setPreference(savedPreference);
+        }
+      } catch (error) {
+        console.warn("Unable to restore theme preference.", error);
+      }
+    };
 
-  const toggleTheme = () => {
-    setManualMode(mode === "dark" ? "light" : "dark");
-  };
+    void restorePreference();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const systemMode: ThemeMode = systemTheme === "dark" ? "dark" : "light";
+  const mode: ThemeMode = preference === "system" ? systemMode : preference;
+
+  const setThemePreference = useCallback(
+    async (nextPreference: ThemePreference) => {
+      setPreference(nextPreference);
+
+      try {
+        await AsyncStorage.setItem(THEME_PREFERENCE_KEY, nextPreference);
+      } catch (error) {
+        console.warn("Unable to save theme preference.", error);
+      }
+    },
+    [],
+  );
+
+  const toggleTheme = useCallback(() => {
+    void setThemePreference(mode === "dark" ? "light" : "dark");
+  }, [mode, setThemePreference]);
 
   const value = useMemo(
     () => ({
       mode,
+      preference,
       isDark: mode === "dark",
       colors: mode === "dark" ? darkColors : lightColors,
+      setThemePreference,
       toggleTheme,
     }),
-    [mode],
+    [mode, preference, setThemePreference, toggleTheme],
   );
 
   return (

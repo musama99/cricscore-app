@@ -141,7 +141,9 @@ export default function HomeScreen() {
                   style={styles.actionRow}
                   onPress={() => router.push(action.route as any)}
                   activeOpacity={0.6}
-                >
+                
+  accessibilityRole="button"
+>
                   {/* Icon bubble */}
                   <View
                     style={[
@@ -188,7 +190,7 @@ export default function HomeScreen() {
 
         {/* ─── Footer ─── */}
         <Text style={[styles.footer, { color: colors.muted }]}>
-          CricScore © 2026 · Usama Apps Studio
+          CricScore © {new Date().getFullYear()} · Usama Apps Studio
         </Text>
       </ScrollView>
     </SafeAreaView>

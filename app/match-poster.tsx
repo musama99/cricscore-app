@@ -1,11 +1,13 @@
+import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import React, { useMemo, useRef, useState } from "react";
 import {
-  Dimensions,
+  useWindowDimensions,
   Image,
   ImageBackground,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -13,7 +15,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import ViewShot from "react-native-view-shot";
 
 import { useAppTheme } from "@/utils/theme-context";
@@ -347,6 +352,8 @@ const getPlayerOfMatch = (batters: BatterStat[], bowlers: BowlerStat[]) => {
 
 export default function MatchPosterScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const params = useLocalSearchParams();
   const posterRef = useRef<any>(null);
 
@@ -354,6 +361,9 @@ export default function MatchPosterScreen() {
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeMessage, setNoticeMessage] = useState("");
+  const [noticeCanOpenSettings, setNoticeCanOpenSettings] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   const matchName = String(params.matchName || "Match");
   const resultMessage = String(
@@ -396,7 +406,10 @@ export default function MatchPosterScreen() {
     [allBatters, allBowlers],
   );
 
-  const posterWidth = Math.min(Dimensions.get("window").width - 28, 430);
+  const posterWidth = Math.min(
+    Math.max(width - 28, 280),
+    430,
+  );
   const posterHeight = posterWidth * (16 / 9);
   const matchType = firstInnings?.totalOvers
     ? `${firstInnings.totalOvers} Overs Match`
@@ -404,10 +417,33 @@ export default function MatchPosterScreen() {
   const result = splitResult(resultMessage);
   const activeTheme = THEME_CONFIGS[theme];
 
-  const showNotice = (title: string, message: string) => {
+  const showNotice = (
+    title: string,
+    message: string,
+    canOpenSettings = false,
+  ) => {
     setNoticeTitle(title);
     setNoticeMessage(message);
+    setNoticeCanOpenSettings(canOpenSettings);
     setNoticeVisible(true);
+  };
+
+  const closeNotice = () => {
+    setNoticeVisible(false);
+    setNoticeCanOpenSettings(false);
+  };
+
+  const openAppSettings = async () => {
+    closeNotice();
+
+    try {
+      await Linking.openSettings();
+    } catch {
+      showNotice(
+        "Settings Unavailable",
+        "Could not open app settings. Please open Android Settings and allow photo access for CricScore.",
+      );
+    }
   };
 
   const capturePoster = async () => {
@@ -419,8 +455,13 @@ export default function MatchPosterScreen() {
   };
 
   const sharePoster = async () => {
+    if (isSharing || isSaving) return;
+
+    let uri: string | null = null;
+    setIsSharing(true);
+
     try {
-      const uri = await capturePoster();
+      uri = await capturePoster();
       const canShare = await Sharing.isAvailableAsync();
 
       if (!canShare) {
@@ -440,24 +481,43 @@ export default function MatchPosterScreen() {
         "Share Failed",
         "Could not share the match poster. Please try again.",
       );
+    } finally {
+      if (uri) {
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+      }
+      setIsSharing(false);
     }
   };
 
   const savePoster = async () => {
+    if (isSaving || isSharing) return;
+
+    let uri: string | null = null;
+    setIsSaving(true);
+
     try {
       const permission = await MediaLibrary.requestPermissionsAsync(true, [
         "photo",
       ]);
 
       if (!permission.granted) {
-        showNotice(
-          "Permission Required",
-          "Please allow photo permission to save the poster.",
-        );
+        if (permission.canAskAgain === false) {
+          showNotice(
+            "Permission Blocked",
+            "Photo access is blocked for CricScore. Open app settings, allow photo access, and then try saving the poster again.",
+            true,
+          );
+        } else {
+          showNotice(
+            "Permission Required",
+            "Please allow photo access to save the match poster.",
+          );
+        }
+
         return;
       }
 
-      const uri = await capturePoster();
+      uri = await capturePoster();
       await MediaLibrary.saveToLibraryAsync(uri);
 
       showNotice(
@@ -469,6 +529,11 @@ export default function MatchPosterScreen() {
         "Save Failed",
         "Could not save the match poster. Please try again.",
       );
+    } finally {
+      if (uri) {
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+      }
+      setIsSaving(false);
     }
   };
 
@@ -487,7 +552,11 @@ export default function MatchPosterScreen() {
           <TouchableOpacity
             style={[styles.primaryButton, { backgroundColor: colors.primary }]}
             onPress={() => router.back()}
-          >
+          accessibilityLabel="Go back"
+          hitSlop={10}
+          
+  accessibilityRole="button"
+>
             <Text style={styles.primaryButtonText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -1113,7 +1182,10 @@ export default function MatchPosterScreen() {
           },
         ]}
         onPress={() => setTheme(config.key)}
-      >
+        accessibilityLabel={`Use ${config.label} poster theme`}
+        accessibilityState={{ selected }}
+  accessibilityRole="button"
+>
         <View style={styles.themePreview}>
           <Image
             source={THEME_BACKGROUNDS[config.key]}
@@ -1166,7 +1238,11 @@ export default function MatchPosterScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
-        >
+          accessibilityLabel="Go back"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -1188,15 +1264,27 @@ export default function MatchPosterScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={savePoster}
-        >
-          <Text style={[styles.downloadText, { color: colors.text }]}>⇩</Text>
+          disabled={isSaving || isSharing}
+          accessibilityLabel="Save poster"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
+          <Text style={[styles.downloadText, { color: colors.text }]}>
+            {isSaving ? "…" : "⇩"}
+          </Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { backgroundColor: colors.background },
+          {
+            width: "100%",
+            maxWidth: 720,
+            alignSelf: "center",
+            backgroundColor: colors.background,
+          },
         ]}
       >
         <ViewShot
@@ -1240,11 +1328,15 @@ export default function MatchPosterScreen() {
               },
             ]}
             onPress={savePoster}
-          >
+            disabled={isSaving || isSharing}
+            accessibilityLabel="Save poster"
+          
+  accessibilityRole="button"
+>
             <Text
               style={[styles.saveButtonText, { color: activeTheme.accent }]}
             >
-              ⇩ Save Poster
+              {isSaving ? "Saving..." : "⇩ Save Poster"}
             </Text>
           </TouchableOpacity>
 
@@ -1254,21 +1346,38 @@ export default function MatchPosterScreen() {
               { backgroundColor: activeTheme.accent },
             ]}
             onPress={sharePoster}
-          >
+            disabled={isSaving || isSharing}
+            accessibilityLabel="Share poster"
+          
+  accessibilityRole="button"
+>
             <Text
               style={[
                 styles.shareButtonText,
                 { color: activeTheme.buttonText },
               ]}
             >
-              ⌯ Share Poster
+              {isSharing ? "Sharing..." : "⌯ Share Poster"}
             </Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
 
-      <Modal visible={noticeVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={noticeVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNotice}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: insets.top + 20,
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1282,12 +1391,55 @@ export default function MatchPosterScreen() {
             <Text style={[styles.modalMessage, { color: colors.muted }]}>
               {noticeMessage}
             </Text>
-            <TouchableOpacity
-              style={[styles.modalButton, { backgroundColor: colors.primary }]}
-              onPress={() => setNoticeVisible(false)}
-            >
-              <Text style={styles.modalButtonText}>OK</Text>
-            </TouchableOpacity>
+
+            {noticeCanOpenSettings ? (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.modalButton,
+                    { backgroundColor: colors.primary },
+                  ]}
+                  onPress={openAppSettings}
+                
+  accessibilityRole="button"
+>
+                  <Text style={styles.modalButtonText}>Open Settings</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.modalButton,
+                    {
+                      marginTop: 10,
+                      backgroundColor: colors.screen,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                    },
+                  ]}
+                  onPress={closeNotice}
+                
+  accessibilityRole="button"
+>
+                  <Text
+                    style={[styles.modalButtonText, { color: colors.text }]}
+                  >
+                    Not Now
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: colors.primary },
+                ]}
+                onPress={closeNotice}
+              
+  accessibilityRole="button"
+>
+                <Text style={styles.modalButtonText}>OK</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </Modal>
@@ -1950,9 +2102,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(15,23,42,0.72)",
     justifyContent: "center",
-    padding: 20,
+    alignItems: "center",
+    paddingHorizontal: 20,
   },
   modalCard: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
     borderRadius: 22,
     padding: 22,
     borderWidth: 1,

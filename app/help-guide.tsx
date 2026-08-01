@@ -121,7 +121,11 @@ export default function HelpGuideScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
-        >
+          accessibilityLabel="Go back"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: colors.text }]}>
@@ -133,7 +137,11 @@ export default function HelpGuideScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.replace("/home")}
-        >
+          accessibilityLabel="Go home"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -239,7 +247,13 @@ const styles = StyleSheet.create({
   headerBtnText: { fontSize: 30, fontWeight: "900", marginTop: -3 },
   homeText: { fontSize: 20, fontWeight: "900" },
   headerTitle: { fontSize: 20, fontWeight: "900" },
-  container: { padding: 14, paddingBottom: 30 },
+  container: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
+    padding: 14,
+    paddingBottom: 30,
+  },
   heroCard: {
     borderRadius: 24,
     padding: 20,

@@ -141,7 +141,7 @@ export default function SplashScreen() {
           </Animated.View>
 
           <Text style={[styles.footer, { color: theme.footer }]}>
-            CricScore © 2026
+            CricScore © {new Date().getFullYear()}
           </Text>
         </View>
       </SafeAreaView>

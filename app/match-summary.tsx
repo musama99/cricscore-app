@@ -1,9 +1,13 @@
+import { deleteTemporaryFile } from "@/utils/file-cleanup";
+import { buildPdfReportHtml } from "@/utils/pdf-report";
+import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import * as Print from "expo-print";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import React, { useMemo, useRef, useState } from "react";
 import {
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -11,7 +15,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import ViewShot from "react-native-view-shot";
 
 import { useAppTheme } from "@/utils/theme-context";
@@ -259,12 +266,16 @@ const getPlayerOfMatch = (
 
 export default function MatchSummaryScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
   const viewShotRef = useRef<any>(null);
 
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeMessage, setNoticeMessage] = useState("");
+  const [noticeCanOpenSettings, setNoticeCanOpenSettings] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
 
   const matchName = String(params.matchName || "Match");
   const resultMessage = String(
@@ -323,10 +334,33 @@ export default function MatchSummaryScreen() {
     [allBatters, allBowlers],
   );
 
-  const showNotice = (title: string, message: string) => {
+  const showNotice = (
+    title: string,
+    message: string,
+    canOpenSettings = false,
+  ) => {
     setNoticeTitle(title);
     setNoticeMessage(message);
+    setNoticeCanOpenSettings(canOpenSettings);
     setNoticeVisible(true);
+  };
+
+  const closeNotice = () => {
+    setNoticeVisible(false);
+    setNoticeCanOpenSettings(false);
+  };
+
+  const openAppSettings = async () => {
+    closeNotice();
+
+    try {
+      await Linking.openSettings();
+    } catch {
+      showNotice(
+        "Settings Unavailable",
+        "Could not open app settings. Please open Android Settings and allow photo access for CricScore.",
+      );
+    }
   };
 
   const captureSummaryImage = async () => {
@@ -338,8 +372,12 @@ export default function MatchSummaryScreen() {
   };
 
   const shareSummaryImage = async () => {
+    if (isSharing) return;
+
+    let uri: string | null = null;
+    setIsSharing(true);
+
     try {
-      const uri = await captureSummaryImage();
       const canShare = await Sharing.isAvailableAsync();
 
       if (!canShare) {
@@ -350,6 +388,7 @@ export default function MatchSummaryScreen() {
         return;
       }
 
+      uri = await captureSummaryImage();
       await Sharing.shareAsync(uri, {
         dialogTitle: `${matchName} Summary`,
         mimeType: "image/png",
@@ -359,24 +398,41 @@ export default function MatchSummaryScreen() {
         "Share Failed",
         "Could not share the match summary image. Please try again.",
       );
+    } finally {
+      await deleteTemporaryFile(uri);
+      setIsSharing(false);
     }
   };
 
   const saveSummaryImage = async () => {
+    if (isSaving) return;
+
+    let uri: string | null = null;
+    setIsSaving(true);
+
     try {
       const permission = await MediaLibrary.requestPermissionsAsync(true, [
         "photo",
       ]);
 
       if (!permission.granted) {
-        showNotice(
-          "Permission Required",
-          "Please allow photo permission to save the image.",
-        );
+        if (permission.canAskAgain === false) {
+          showNotice(
+            "Permission Blocked",
+            "Photo access is blocked for CricScore. Open app settings, allow photo access, and then try saving the summary again.",
+            true,
+          );
+        } else {
+          showNotice(
+            "Permission Required",
+            "Please allow photo access to save the summary image.",
+          );
+        }
+
         return;
       }
 
-      const uri = await captureSummaryImage();
+      uri = await captureSummaryImage();
       await MediaLibrary.saveToLibraryAsync(uri);
       showNotice(
         "Image Saved",
@@ -387,940 +443,59 @@ export default function MatchSummaryScreen() {
         "Save Failed",
         "Could not save the image. Please check photo/gallery permission and try again.",
       );
+    } finally {
+      await deleteTemporaryFile(uri);
+      setIsSaving(false);
     }
   };
 
   const exportPdf = async () => {
+    if (!firstInnings || isSharing) {
+      if (!firstInnings) {
+        showNotice("PDF Unavailable", "Innings data is not ready yet.");
+      }
+      return;
+    }
+
+    let generatedUri: string | null = null;
+    let sharedUri: string | null = null;
+    setIsSharing(true);
+
     try {
-      const escapeHtml = (value: unknown) =>
-        String(value ?? "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;");
+      const canShare = await Sharing.isAvailableAsync();
 
-      const strikeRate = (runs: number, balls: number) =>
-        balls === 0 ? "0.0" : ((runs / balls) * 100).toFixed(1);
+      if (!canShare) {
+        showNotice(
+          "Sharing Unavailable",
+          "Sharing is not available on this device.",
+        );
+        return;
+      }
 
-      const economyRate = (runs: number, balls: number) =>
-        balls === 0 ? "0.0" : ((runs / balls) * 6).toFixed(1);
+      const html = buildPdfReportHtml({
+        matchName,
+        resultMessage,
+        firstInnings,
+        secondInnings,
+      });
+      const result = await Print.printToFileAsync({ html });
+      generatedUri = result.uri;
 
-      const teamA = firstInnings?.battingTeam || "Team A";
-      const teamB =
-        firstInnings?.bowlingTeam || secondInnings?.battingTeam || "Team B";
-
-      const getExtrasBreakdown = (item: InningsSnapshot) => {
-        let wides = 0;
-        let noBalls = 0;
-        let byes = 0;
-        let legByes = 0;
-
-        item.balls.forEach((ball) => {
-          if (
-            ball.deliveryType === "wide" ||
-            ball.deliveryType === "wideWicket"
-          ) {
-            wides += ball.extraRuns;
-          }
-
-          if (
-            ball.deliveryType === "noBall" ||
-            ball.deliveryType === "noBallWicket"
-          ) {
-            noBalls += ball.extraRuns;
-          }
-
-          if (ball.deliveryType === "bye") byes += ball.extraRuns;
-          if (ball.deliveryType === "legBye") legByes += ball.extraRuns;
-        });
-
-        return { wides, noBalls, byes, legByes };
-      };
-
-      const getFallOfWickets = (item: InningsSnapshot) => {
-        let score = 0;
-        let wickets = 0;
-
-        return item.balls
-          .map((ball, index) => {
-            score += ball.teamRuns;
-
-            if (!ball.isWicket) return null;
-
-            wickets += 1;
-
-            return {
-              wicket: wickets,
-              score,
-              player: ball.dismissedPlayer || "Unknown",
-              over: oversFromBalls(
-                item.balls.slice(0, index + 1).filter((b) => b.isLegal).length,
-              ),
-            };
-          })
-          .filter(Boolean) as {
-          wicket: number;
-          score: number;
-          player: string;
-          over: string;
-        }[];
-      };
-
-      const getPartnershipsForInnings = (item: InningsSnapshot) => {
-        const map: Record<string, PartnershipStat> = {};
-
-        item.balls.forEach((ball) => {
-          if (!ball.striker || !ball.nonStriker) return;
-
-          const pair = [ball.striker, ball.nonStriker].sort().join(" + ");
-
-          if (!map[pair]) {
-            map[pair] = {
-              pair,
-              runs: 0,
-              balls: 0,
-              team: item.battingTeam,
-            };
-          }
-
-          map[pair].runs += ball.teamRuns;
-          if (ball.isLegal) map[pair].balls += 1;
-        });
-
-        return Object.values(map).sort((a, b) => b.runs - a.runs);
-      };
-
-      const batterTable = (batters: BatterStat[]) => `
-        <h3>🏏 Batting Scorecard</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Batter</th>
-              <th>R</th>
-              <th>B</th>
-              <th>4s</th>
-              <th>6s</th>
-              <th>SR</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${
-              batters.length
-                ? batters
-                    .map(
-                      (b) => `
-                        <tr>
-                          <td>${escapeHtml(b.name)}</td>
-                          <td>${b.runs}</td>
-                          <td>${b.balls}</td>
-                          <td>${b.fours}</td>
-                          <td>${b.sixes}</td>
-                          <td>${strikeRate(b.runs, b.balls)}</td>
-                        </tr>
-                      `,
-                    )
-                    .join("")
-                : `<tr><td colspan="6">No batting data</td></tr>`
-            }
-          </tbody>
-        </table>
-      `;
-
-      const bowlerTable = (bowlers: BowlerStat[]) => `
-        <h3>🤾 Bowling Scorecard</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Bowler</th>
-              <th>O</th>
-              <th>R</th>
-              <th>W</th>
-              <th>Econ</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${
-              bowlers.length
-                ? bowlers
-                    .map(
-                      (b) => `
-                        <tr>
-                          <td>${escapeHtml(b.name)}</td>
-                          <td>${oversFromBalls(b.legalBalls)}</td>
-                          <td>${b.runs}</td>
-                          <td>${b.wickets}</td>
-                          <td>${economyRate(b.runs, b.legalBalls)}</td>
-                        </tr>
-                      `,
-                    )
-                    .join("")
-                : `<tr><td colspan="5">No bowling data</td></tr>`
-            }
-          </tbody>
-        </table>
-      `;
-
-      const extrasTable = (item: InningsSnapshot) => {
-        const extras = getExtrasBreakdown(item);
-
-        return `
-          <h3>➕ Extras</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Wides</th>
-                <th>No Balls</th>
-                <th>Byes</th>
-                <th>Leg Byes</th>
-                <th>Total Extras</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>${extras.wides}</td>
-                <td>${extras.noBalls}</td>
-                <td>${extras.byes}</td>
-                <td>${extras.legByes}</td>
-                <td><strong>${item.extras}</strong></td>
-              </tr>
-            </tbody>
-          </table>
-        `;
-      };
-
-      const fallOfWicketsTable = (item: InningsSnapshot) => {
-        const fallOfWickets = getFallOfWickets(item);
-
-        return `
-          <h3>🎯 Fall of Wickets</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Wicket</th>
-                <th>Score</th>
-                <th>Batter</th>
-                <th>Over</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                fallOfWickets.length
-                  ? fallOfWickets
-                      .map(
-                        (w) => `
-                          <tr>
-                            <td>${w.wicket}</td>
-                            <td>${w.score}</td>
-                            <td>${escapeHtml(w.player)}</td>
-                            <td>${w.over}</td>
-                          </tr>
-                        `,
-                      )
-                      .join("")
-                  : `<tr><td colspan="4">No wickets</td></tr>`
-              }
-            </tbody>
-          </table>
-        `;
-      };
-
-      const partnershipsTable = (item: InningsSnapshot) => {
-        const partnerships = getPartnershipsForInnings(item);
-
-        return `
-          <h3>🤝 Partnerships</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Pair</th>
-                <th>Runs</th>
-                <th>Balls</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${
-                partnerships.length
-                  ? partnerships
-                      .map(
-                        (p) => `
-                          <tr>
-                            <td>${escapeHtml(p.pair)}</td>
-                            <td>${p.runs}</td>
-                            <td>${p.balls}</td>
-                          </tr>
-                        `,
-                      )
-                      .join("")
-                  : `<tr><td colspan="3">No partnerships</td></tr>`
-              }
-            </tbody>
-          </table>
-        `;
-      };
-
-      const inningsPages = (
-        item: InningsSnapshot,
-        batters: BatterStat[],
-        bowlers: BowlerStat[],
-        title: string,
-      ) => {
-        const needsContinuation =
-          batters.length > 7 ||
-          bowlers.length > 5 ||
-          getFallOfWickets(item).length > 5 ||
-          getPartnershipsForInnings(item).length > 5;
-
-        const firstBattersChunk = needsContinuation
-          ? batters.slice(0, 7)
-          : batters;
-        const firstBowlersChunk = needsContinuation
-          ? bowlers.slice(0, 5)
-          : bowlers;
-        const remainingBatters = batters.slice(7);
-        const remainingBowlers = bowlers.slice(5);
-
-        return `
-          <section class="page innings-page">
-            <div class="section-title">🏏 ${title}</div>
-
-            <div class="innings-score-card">
-              <div>
-                <div class="team-name">${escapeHtml(item.battingTeam)}</div>
-                <div class="team-sub">Batting innings</div>
-              </div>
-              <div class="score-box">${item.totalRuns}/${item.totalWicketsDown}</div>
-            </div>
-
-            <div class="mini-grid">
-              <div class="mini-card">
-                <span>📋 Overs</span>
-                <strong>${item.oversDisplay}</strong>
-              </div>
-              <div class="mini-card">
-                <span>➕ Extras</span>
-                <strong>${item.extras}</strong>
-              </div>
-              <div class="mini-card">
-                <span>📈 CRR</span>
-                <strong>${item.crr}</strong>
-              </div>
-              <div class="mini-card">
-                <span>🤾 Bowling Team</span>
-                <strong>${escapeHtml(item.bowlingTeam)}</strong>
-              </div>
-            </div>
-
-            ${batterTable(firstBattersChunk)}
-            ${bowlerTable(firstBowlersChunk)}
-
-            ${!needsContinuation ? extrasTable(item) : ""}
-            ${!needsContinuation ? fallOfWicketsTable(item) : ""}
-            ${!needsContinuation ? partnershipsTable(item) : ""}
-
-            <div class="footer">CricScore © 2026 · Usama Apps Studio</div>
-          </section>
-
-          ${
-            needsContinuation
-              ? `
-                <section class="page innings-page">
-                  <div class="section-title">${title} (Continued)</div>
-
-                  <div class="innings-score-card compact-score-card">
-                    <div>
-                      <div class="team-name">${escapeHtml(item.battingTeam)}</div>
-                      <div class="team-sub">Batting innings</div>
-                    </div>
-                    <div class="score-box">${item.totalRuns}/${item.totalWicketsDown}</div>
-                  </div>
-
-                  ${remainingBatters.length ? batterTable(remainingBatters) : ""}
-                  ${remainingBowlers.length ? bowlerTable(remainingBowlers) : ""}
-                  ${extrasTable(item)}
-                  ${fallOfWicketsTable(item)}
-                  ${partnershipsTable(item)}
-
-                  <div class="footer">CricScore © 2026 · Usama Apps Studio</div>
-                </section>
-              `
-              : ""
-          }
-        `;
-      };
-
-      const firstInningsHtml = firstInnings
-        ? inningsPages(firstInnings, firstBatters, firstBowlers, "1st Innings")
-        : "";
-
-      const secondInningsHtml = secondInnings
-        ? inningsPages(
-            secondInnings,
-            secondBatters,
-            secondBowlers,
-            "2nd Innings",
-          )
-        : "";
-
-      const firstScoreText = firstInnings
-        ? `${firstInnings.totalRuns}/${firstInnings.totalWicketsDown}`
-        : "-";
-      const firstOversText = firstInnings?.oversDisplay || "0.0";
-      const secondScoreText = secondInnings
-        ? `${secondInnings.totalRuns}/${secondInnings.totalWicketsDown}`
-        : "-";
-      const secondOversText = secondInnings?.oversDisplay || "0.0";
-
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8" />
-        <style>
-          @page { size: A4; margin: 0; }
-          * { box-sizing: border-box; }
-          body {
-            margin: 0;
-            padding: 0;
-            background: #F1F5F9;
-            color: #0F172A;
-            font-family: Arial, Helvetica, sans-serif;
-          }
-          .page {
-            width: 210mm;
-            height: 297mm;
-            padding: 18mm 11mm 16mm;
-            box-sizing: border-box;
-            position: relative;
-            page-break-after: always;
-            background: #FFFFFF;
-            overflow: hidden;
-          }
-          .page:last-child { page-break-after: auto; }
-          .page::before {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 7mm;
-            background: linear-gradient(90deg, #16A34A, #22C55E, #0F766E);
-          }
-          .page::after {
-            content: "";
-            position: absolute;
-            right: -38mm;
-            bottom: -38mm;
-            width: 92mm;
-            height: 92mm;
-            border-radius: 999px;
-            background: rgba(34, 197, 94, 0.09);
-          }
-          .innings-page { padding-top: 20mm; }
-
-          .cover {
-            color: #0F172A;
-            padding-top: 12mm;
-            background:
-              radial-gradient(circle at 14% 18%, rgba(34,197,94,0.10), transparent 24%),
-              radial-gradient(circle at 86% 20%, rgba(22,163,74,0.10), transparent 24%),
-              linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 55%, #F8FAFC 100%);
-          }
-          .cover::before {
-            display: none;
-          }
-          .cover::after {
-            right: -24mm;
-            bottom: -24mm;
-            width: 84mm;
-            height: 84mm;
-            background: rgba(22, 163, 74, 0.08);
-          }
-          .cover-top {
-            position: relative;
-            z-index: 3;
-            min-height: 50mm;
-            box-sizing: border-box;
-            color: #FFFFFF;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 10mm 12mm;
-            margin: 0 0 11mm 0;
-            border-radius: 24px;
-            background:
-              linear-gradient(120deg, rgba(34,197,94,0.12) 0 1px, transparent 1px 24px),
-              radial-gradient(circle at 22% 50%, rgba(34,197,94,0.30), transparent 34%),
-              radial-gradient(circle at 78% 38%, rgba(20,83,45,0.50), transparent 32%),
-              linear-gradient(135deg, #020617 0%, #052E16 48%, #064E3B 100%);
-            border: 1px solid rgba(134,239,172,0.32);
-            box-shadow: 0 18px 38px rgba(2, 6, 23, 0.24);
-            overflow: hidden;
-          }
-          .cover-top::before,
-          .cover-top::after {
-            content: "";
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            width: 35%;
-            z-index: 1;
-            opacity: 0.95;
-          }
-          .cover-top::before {
-            left: 0;
-            background:
-              linear-gradient(135deg, rgba(34,197,94,0.36), rgba(34,197,94,0.08) 48%, transparent 49%),
-              linear-gradient(135deg, transparent 56%, rgba(187,247,208,0.38) 57%, transparent 59%);
-            /* Mirrors the right-side decoration exactly */
-            clip-path: polygon(0 0, 58% 0, 90% 100%, 0 100%);
-          }
-          .cover-top::after {
-            right: 0;
-            background:
-              linear-gradient(225deg, rgba(34,197,94,0.36), rgba(34,197,94,0.08) 48%, transparent 49%),
-              linear-gradient(225deg, transparent 56%, rgba(187,247,208,0.38) 57%, transparent 59%);
-            clip-path: polygon(42% 0, 100% 0, 100% 100%, 10% 100%);
-          }
-          .cover-title-center {
-            position: relative;
-            z-index: 2;
-            text-align: center;
-            min-width: 0;
-            width: 100%;
-          }
-          .cover-title-center::before,
-          .cover-title-center::after {
-            content: "";
-            position: absolute;
-            top: 50%;
-            width: 23%;
-            height: 1px;
-            background: linear-gradient(90deg, transparent, rgba(187,247,208,0.72));
-          }
-          .cover-title-center::before { left: 0; }
-          .cover-title-center::after { right: 0; transform: rotate(180deg); }
-          .brand-row { display: none; }
-          .logo { display: none; }
-          .brand {
-            font-size: 22px;
-            font-weight: 900;
-            letter-spacing: 4px;
-            color: #22C55E;
-            line-height: 1;
-            text-transform: uppercase;
-          }
-          .brand span { color: #BBF7D0; }
-          .brand-subtitle {
-            margin-top: 5px;
-            color: #D1FAE5;
-            font-size: 8px;
-            font-weight: 900;
-            text-transform: uppercase;
-            letter-spacing: 2.2px;
-          }
-          .cover-title-line {
-            height: 1px;
-            margin: 12px auto 9px;
-            width: 48%;
-            background: linear-gradient(90deg, transparent, #22C55E, transparent);
-          }
-          .main-cover-heading {
-            color: #FFFFFF;
-            font-size: 34px;
-            line-height: 1;
-            font-weight: 900;
-            letter-spacing: 2.5px;
-            text-transform: uppercase;
-            text-shadow: 0 5px 14px rgba(0,0,0,0.38);
-            white-space: nowrap;
-          }
-          .title-ornament {
-            color: #22C55E;
-            font-size: 10px;
-            margin-top: 9px;
-            letter-spacing: 8px;
-          }
-          .cover-shield,
-          .shield-ball,
-          .cover-top-spacer,
-          .generated-date {
-            display: none;
-          }
-          .cover-report-card {
-            position: relative;
-            margin-top: 0;
-            border-radius: 26px;
-            padding: 20px 22px 22px;
-            background: rgba(255,255,255,0.985);
-            border: 1px solid #DCEFE3;
-            box-shadow: 0 18px 42px rgba(15, 23, 42, 0.14);
-            z-index: 2;
-            overflow: hidden;
-          }
-          .cover-report-card::before {
-            content: "";
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 7px;
-            background: linear-gradient(180deg, #16A34A, #22C55E);
-          }
-          .report-kicker {
-            display: inline-block;
-            background: #DCFCE7;
-            color: #166534;
-            padding: 7px 14px;
-            border-radius: 999px;
-            font-size: 10.5px;
-            font-weight: 900;
-            text-transform: uppercase;
-            letter-spacing: 0.7px;
-          }
-          .main-title { display: none; }
-          .match-name {
-            margin-top: 0;
-            font-size: 22px;
-            font-weight: 900;
-            color: #166534;
-            text-align: center;
-          }
-          .match-name::before {
-            content: "Professional Cricket Report";
-            display: block;
-            width: max-content;
-            margin: 0 auto 9px;
-            background: #DCFCE7;
-            color: #166534;
-            padding: 7px 14px;
-            border-radius: 999px;
-            font-size: 10.5px;
-            font-weight: 900;
-            text-transform: uppercase;
-            letter-spacing: 0.7px;
-          }
-          .cover-score-row {
-            margin-top: 20px;
-            display: grid;
-            grid-template-columns: 1fr 62px 1fr;
-            gap: 13px;
-            align-items: stretch;
-          }
-          .cover-team-box {
-            border-radius: 20px;
-            padding: 17px 14px;
-            background: linear-gradient(180deg, #FFFFFF, #F8FAFC);
-            border: 1px solid #E2E8F0;
-            text-align: center;
-            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.05);
-          }
-          .cover-team-box.winner {
-            border-color: #86EFAC;
-            background: linear-gradient(180deg, #ECFDF5, #FFFFFF);
-          }
-          .team-icon {
-            width: 44px;
-            height: 44px;
-            border-radius: 16px;
-            background: linear-gradient(180deg, #DCFCE7, #FFFFFF);
-            color: #16A34A;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 25px;
-            margin: 0 auto 8px;
-            border: 1px solid #BBF7D0;
-          }
-          .cover-team-name {
-            font-size: 15px;
-            font-weight: 900;
-            color: #0F172A;
-            text-transform: uppercase;
-          }
-          .cover-score {
-            margin-top: 9px;
-            font-size: 32px;
-            font-weight: 900;
-            color: #14532D;
-            letter-spacing: -0.4px;
-          }
-          .cover-overs {
-            margin-top: 3px;
-            color: #64748B;
-            font-size: 12px;
-            font-weight: 800;
-          }
-          .cover-vs {
-            align-self: center;
-            width: 62px;
-            height: 62px;
-            border-radius: 999px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: linear-gradient(180deg, #FFFFFF, #F8FAFC);
-            border: 1px solid #E2E8F0;
-            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
-            color: #0F172A;
-            font-size: 15px;
-            font-weight: 900;
-          }
-          .result-box {
-            margin-top: 18px;
-            padding: 15px 18px;
-            border-radius: 18px;
-            background: linear-gradient(135deg, #052E16, #166534, #16A34A);
-            border: 1px solid #86EFAC;
-            text-align: center;
-            box-shadow: 0 14px 30px rgba(22, 163, 74, 0.22);
-          }
-          .label {
-            font-size: 10px;
-            font-weight: 900;
-            text-transform: uppercase;
-            color: #BBF7D0;
-            letter-spacing: 0.7px;
-          }
-          .result {
-            margin-top: 6px;
-            font-size: 20px;
-            font-weight: 900;
-            color: #FFFFFF;
-          }
-          .cover-stat-strip { display: none; }
-          .cover-grid {
-            margin-top: 18px;
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 10px;
-          }
-          .summary-card {
-            display: grid;
-            grid-template-columns: 42px 1fr;
-            align-items: center;
-            gap: 10px;
-            background: #FFFFFF;
-            color: #0F172A;
-            border-radius: 18px;
-            padding: 12px;
-            border: 1px solid #E2E8F0;
-            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
-            min-height: 76px;
-          }
-          .summary-icon {
-            width: 42px;
-            height: 42px;
-            border-radius: 15px;
-            background: #ECFDF5;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 22px;
-          }
-          .summary-card span {
-            display: block;
-            font-size: 9px;
-            font-weight: 900;
-            color: #64748B;
-            text-transform: uppercase;
-            letter-spacing: 0.35px;
-          }
-          .summary-card strong {
-            display: block;
-            margin-top: 6px;
-            font-size: 12.5px;
-            line-height: 1.25;
-            color: #0F172A;
-          }
-
-          .section-title {
-            font-size: 24px;
-            font-weight: 900;
-            color: #0F172A;
-            margin-bottom: 14px;
-            letter-spacing: -0.4px;
-          }
-          .section-title::after {
-            content: "";
-            display: block;
-            width: 42px;
-            height: 4px;
-            border-radius: 999px;
-            background: #22C55E;
-            margin-top: 7px;
-          }
-          .innings-score-card {
-            background: linear-gradient(135deg, #064E3B, #16A34A);
-            color: white;
-            border-radius: 20px;
-            padding: 16px 18px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            box-shadow: 0 14px 30px rgba(22, 163, 74, 0.22);
-          }
-          .compact-score-card { padding: 13px 16px; }
-          .team-name { font-size: 22px; font-weight: 900; }
-          .team-sub {
-            color: #DCFCE7;
-            font-size: 11px;
-            font-weight: 900;
-            margin-top: 4px;
-            text-transform: uppercase;
-            letter-spacing: 0.4px;
-          }
-          .score-box {
-            background: rgba(2, 6, 23, 0.24);
-            border: 1px solid rgba(255,255,255,0.20);
-            border-radius: 16px;
-            padding: 10px 16px;
-            font-size: 28px;
-            font-weight: 900;
-          }
-          .mini-grid {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 9px;
-            margin-top: 13px;
-          }
-          .mini-card {
-            background: #F8FAFC;
-            border: 1px solid #E2E8F0;
-            border-radius: 14px;
-            padding: 10px;
-          }
-          .mini-card span {
-            display: block;
-            color: #64748B;
-            font-size: 9px;
-            font-weight: 900;
-            text-transform: uppercase;
-          }
-          .mini-card strong {
-            display: block;
-            color: #0F172A;
-            font-size: 14px;
-            margin-top: 5px;
-          }
-          h3 {
-            color: #14532D;
-            font-size: 15px;
-            margin-top: 15px;
-            margin-bottom: 7px;
-            font-weight: 900;
-          }
-          table {
-            width: 100%;
-            border-collapse: separate;
-            border-spacing: 0;
-            background: white;
-            border: 1px solid #E2E8F0;
-            border-radius: 14px;
-            overflow: hidden;
-            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
-          }
-          thead { display: table-header-group; }
-          tr { page-break-inside: avoid; }
-          th {
-            background: #0F172A;
-            color: white;
-            padding: 8px 9px;
-            font-size: 10px;
-            text-align: left;
-            text-transform: uppercase;
-            letter-spacing: 0.3px;
-          }
-          th:not(:first-child), td:not(:first-child) { text-align: center; }
-          td {
-            border-bottom: 1px solid #E5E7EB;
-            padding: 8px 9px;
-            font-size: 10.5px;
-            font-weight: 700;
-            color: #0F172A;
-          }
-          tbody tr:nth-child(even) td { background: #F8FAFC; }
-          tbody tr:last-child td { border-bottom: 0; }
-          td strong { color: #14532D; font-weight: 900; }
-          .footer {
-            position: absolute;
-            bottom: 7mm;
-            left: 11mm;
-            right: 11mm;
-            text-align: center;
-            color: #64748B;
-            font-size: 9px;
-            font-weight: 800;
-            z-index: 2;
-          }
-          .cover .footer { color: #64748B; }        </style>
-      </head>
-
-      <body>
-        <section class="page cover">
-          <div class="cover-top">
-            <div class="cover-title-center">
-              <div class="brand">Cric<span>Score</span></div>
-              <div class="brand-subtitle">Cricket Scorecard App</div>
-              <div class="cover-title-line"></div>
-              <div class="main-cover-heading">Match Report</div>
-              <div class="title-ornament">◆ ◆ ◆</div>
-            </div>
-          </div>
-
-          <div class="cover-report-card">
-            <div class="match-name">${escapeHtml(matchName)}</div>
-
-            <div class="cover-score-row">
-              <div class="cover-team-box">
-                <div class="team-icon">🛡️</div>
-                <div class="cover-team-name">${escapeHtml(teamA)}</div>
-                <div class="cover-score">${firstScoreText}</div>
-                <div class="cover-overs">(${firstOversText} Overs)</div>
-              </div>
-              <div class="cover-vs">VS</div>
-              <div class="cover-team-box">
-                <div class="team-icon">🛡️</div>
-                <div class="cover-team-name">${escapeHtml(teamB)}</div>
-                <div class="cover-score">${secondScoreText}</div>
-                <div class="cover-overs">${secondInnings ? `(${secondOversText} Overs)` : "2nd innings pending"}</div>
-              </div>
-            </div>
-
-            <div class="result-box">
-              <div class="label">Result</div>
-              <div class="result">${escapeHtml(resultMessage)}</div>
-            </div>
-
-            <div class="cover-grid">
-              <div class="summary-card"><div class="summary-icon">🏆</div><div><span>🏆 Player of the Match</span><strong>${escapeHtml(playerOfMatch?.name || "-")}</strong></div></div>
-              <div class="summary-card"><div class="summary-icon">🏏</div><div><span>🏏 Top Batter</span><strong>${allBatters[0] ? `${escapeHtml(allBatters[0].name)} - ${allBatters[0].runs}` : "-"}</strong></div></div>
-              <div class="summary-card"><div class="summary-icon">🤾</div><div><span>🤾 Top Bowler</span><strong>${allBowlers[0] ? `${escapeHtml(allBowlers[0].name)} - ${allBowlers[0].wickets}/${allBowlers[0].runs}` : "-"}</strong></div></div>
-              <div class="summary-card"><div class="summary-icon">🤝</div><div><span>🤝 Highest Partnership</span><strong>${highestPartnership ? `${escapeHtml(highestPartnership.pair)} - ${highestPartnership.runs}` : "-"}</strong></div></div>
-            </div>
-          </div>
-
-          <div class="footer">CricScore © 2026 · Usama Apps Studio</div>
-        </section>
-
-        ${firstInningsHtml}
-        ${secondInningsHtml}
-      </body>
-      </html>
-    `;
-
-      const { uri } = await Print.printToFileAsync({ html });
       const safeName = matchName.replace(/[^a-zA-Z0-9_\-]/g, "_");
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const FS = require("expo-file-system/legacy");
-      const destUri = `${FS.cacheDirectory}${safeName}_MatchReport.pdf`;
-      await FS.moveAsync({ from: uri, to: destUri });
-      await Sharing.shareAsync(destUri, {
+      sharedUri = `${FileSystem.cacheDirectory}${safeName}_MatchReport.pdf`;
+      await FileSystem.copyAsync({ from: generatedUri, to: sharedUri });
+
+      await Sharing.shareAsync(sharedUri, {
         dialogTitle: `${safeName}_MatchReport.pdf`,
         mimeType: "application/pdf",
         UTI: "com.adobe.pdf",
       });
     } catch {
       showNotice("Export Failed", "Unable to generate PDF. Please try again.");
+    } finally {
+      await deleteTemporaryFile(sharedUri);
+      await deleteTemporaryFile(generatedUri);
+      setIsSharing(false);
     }
   };
 
@@ -1389,11 +564,14 @@ export default function MatchSummaryScreen() {
         ]}
       >
         <TouchableOpacity
+          accessibilityRole="button"
           style={[
             styles.headerBtn,
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
+          accessibilityLabel="Go back"
+          hitSlop={10}
         >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
@@ -1408,11 +586,14 @@ export default function MatchSummaryScreen() {
         </View>
 
         <TouchableOpacity
+          accessibilityRole="button"
           style={[
             styles.headerBtn,
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.replace("/home")}
+          accessibilityLabel="Go home"
+          hitSlop={10}
         >
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
@@ -1421,7 +602,12 @@ export default function MatchSummaryScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.container,
-          { backgroundColor: colors.background },
+          {
+            width: "100%",
+            maxWidth: 1100,
+            alignSelf: "center",
+            backgroundColor: colors.background,
+          },
         ]}
       >
         <ViewShot
@@ -1564,8 +750,16 @@ export default function MatchSummaryScreen() {
         {/* Row 1: Share · Save · Export PDF */}
         <View style={styles.exportActionsRow}>
           <TouchableOpacity
-            style={[styles.thirdButton, { backgroundColor: colors.primary }]}
+            accessibilityRole="button"
+            style={[
+              styles.thirdButton,
+              { backgroundColor: colors.primary },
+              isSharing && styles.disabledButton,
+            ]}
             onPress={shareSummaryImage}
+            disabled={isSharing}
+            accessibilityLabel="Share match summary image"
+            accessibilityState={{ disabled: isSharing }}
           >
             <Text
               style={styles.thirdButtonText}
@@ -1577,8 +771,16 @@ export default function MatchSummaryScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.thirdButton, { backgroundColor: colors.primary }]}
+            accessibilityRole="button"
+            style={[
+              styles.thirdButton,
+              { backgroundColor: colors.primary },
+              isSaving && styles.disabledButton,
+            ]}
             onPress={saveSummaryImage}
+            disabled={isSaving}
+            accessibilityLabel="Save match summary image"
+            accessibilityState={{ disabled: isSaving }}
           >
             <Text
               style={styles.thirdButtonText}
@@ -1590,8 +792,16 @@ export default function MatchSummaryScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[styles.thirdButton, { backgroundColor: "#DC2626" }]}
+            accessibilityRole="button"
+            style={[
+              styles.thirdButton,
+              { backgroundColor: "#DC2626" },
+              isSharing && styles.disabledButton,
+            ]}
             onPress={exportPdf}
+            disabled={isSharing}
+            accessibilityLabel="Share match report PDF"
+            accessibilityState={{ disabled: isSharing }}
           >
             <Text
               style={styles.thirdButtonText}
@@ -1606,6 +816,7 @@ export default function MatchSummaryScreen() {
         {/* Row 2: Match Poster (full width, highlighted) */}
         {firstInnings && secondInnings ? (
           <TouchableOpacity
+            accessibilityRole="button"
             style={[styles.primaryButton, { backgroundColor: "#7C3AED" }]}
             onPress={openMatchPoster}
           >
@@ -1622,6 +833,7 @@ export default function MatchSummaryScreen() {
         {/* Row 3: Scorecard · Home */}
         <View style={styles.secondActionsRow}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={[styles.halfButton, { backgroundColor: "#D97706" }]}
             onPress={goToFullScorecard}
           >
@@ -1635,8 +847,10 @@ export default function MatchSummaryScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity
+            accessibilityRole="button"
             style={[styles.halfButton, { backgroundColor: "#0284C7" }]}
             onPress={() => router.replace("/home")}
+            accessibilityLabel="Go home"
           >
             <Text
               style={styles.primaryButtonText}
@@ -1649,8 +863,21 @@ export default function MatchSummaryScreen() {
         </View>
       </ScrollView>
 
-      <Modal visible={noticeVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={noticeVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNotice}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: insets.top + 20,
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalCard,
@@ -1664,12 +891,52 @@ export default function MatchSummaryScreen() {
             <Text style={[styles.modalMessage, { color: colors.muted }]}>
               {noticeMessage}
             </Text>
-            <TouchableOpacity
-              style={[styles.modalButton, { backgroundColor: colors.primary }]}
-              onPress={() => setNoticeVisible(false)}
-            >
-              <Text style={styles.modalButtonText}>OK</Text>
-            </TouchableOpacity>
+
+            {noticeCanOpenSettings ? (
+              <>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[
+                    styles.modalButton,
+                    { backgroundColor: colors.primary },
+                  ]}
+                  onPress={openAppSettings}
+                >
+                  <Text style={styles.modalButtonText}>Open Settings</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={[
+                    styles.modalButton,
+                    {
+                      marginTop: 10,
+                      backgroundColor: colors.screen,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                    },
+                  ]}
+                  onPress={closeNotice}
+                >
+                  <Text
+                    style={[styles.modalButtonText, { color: colors.text }]}
+                  >
+                    Not Now
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: colors.primary },
+                ]}
+                onPress={closeNotice}
+              >
+                <Text style={styles.modalButtonText}>OK</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </Modal>
@@ -1891,6 +1158,7 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
   },
@@ -2026,6 +1294,8 @@ const styles = StyleSheet.create({
   },
   infoCard: {
     flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
@@ -2067,11 +1337,13 @@ const styles = StyleSheet.create({
   },
   exportActionsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     marginTop: 16,
   },
   thirdButton: {
     flex: 1,
+    minWidth: 100,
     borderRadius: 14,
     paddingVertical: 14,
     paddingHorizontal: 4,
@@ -2084,13 +1356,18 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     textAlign: "center",
   },
+  disabledButton: {
+    opacity: 0.62,
+  },
   secondActionsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     marginTop: 12,
   },
   halfButton: {
     flex: 1,
+    minWidth: 140,
     borderRadius: 14,
     paddingVertical: 14,
     paddingHorizontal: 8,
@@ -2164,9 +1441,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.75)",
     justifyContent: "center",
-    padding: 20,
+    alignItems: "center",
+    paddingHorizontal: 20,
   },
   modalCard: {
+    width: "100%",
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
     borderRadius: 22,
     padding: 22,
     borderWidth: 1,

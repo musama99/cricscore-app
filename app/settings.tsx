@@ -1,6 +1,8 @@
+import { clearSavedMatches } from "@/utils/match-storage";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
+  Alert,
   Linking,
   Modal,
   ScrollView,
@@ -9,35 +11,61 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
-import { deleteMatch, getSavedMatches } from "@/utils/match-storage";
 import { useAppTheme } from "@/utils/theme-context";
 
 const SUPPORT_URL = "https://musama99.github.io/usama-apps-studio/support/";
 const PRIVACY_URL =
   "https://musama99.github.io/usama-apps-studio/privacy/index.html";
-const APP_PAGE_URL =
-  "https://musama99.github.io/usama-apps-studio/apps/cricscore/";
-
-const openUrl = async (url: string) => {
-  try {
-    await Linking.openURL(url);
-  } catch {
-    await Linking.openURL(APP_PAGE_URL);
-  }
-};
-
 export default function SettingsScreen() {
-  const { colors, isDark, toggleTheme } = useAppTheme();
+  const { colors, preference, setThemePreference } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const [showResetModal, setShowResetModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
+
+  const openUrl = async (url: string) => {
+    try {
+      const supported = await Linking.canOpenURL(url);
+
+      if (!supported) {
+        throw new Error("Unsupported URL");
+      }
+
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert(
+        "Link Unavailable",
+        "This link could not be opened on your device. Please try again later.",
+      );
+    }
+  };
 
   const resetAllMatches = async () => {
-    const matches = await getSavedMatches();
-    await Promise.all(matches.map((match) => deleteMatch(match.id)));
-    setShowResetModal(false);
-    setTimeout(() => setShowSuccessModal(true), 250);
+    // Prevent another deletion while one is already running.
+    if (isResetting) {
+      return;
+    }
+
+    setIsResetting(true);
+
+    try {
+      await clearSavedMatches();
+
+      setShowResetModal(false);
+
+      setTimeout(() => {
+        setShowSuccessModal(true);
+      }, 250);
+    } catch (error) {
+      console.error("Failed to delete saved matches:", error);
+    } finally {
+      setIsResetting(false);
+    }
   };
 
   return (
@@ -51,7 +79,11 @@ export default function SettingsScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
-        >
+          accessibilityLabel="Go back"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -63,13 +95,20 @@ export default function SettingsScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.replace("/home")}
-        >
+          accessibilityLabel="Go home"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          { width: "100%", maxWidth: 720, alignSelf: "center" },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <View
@@ -82,12 +121,31 @@ export default function SettingsScreen() {
             Appearance
           </Text>
           <SettingsRow
-            icon={isDark ? "☀️" : "🌙"}
-            title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            subtitle="Change app appearance for this session"
-            accent={isDark ? "#FACC15" : "#0F172A"}
+            icon="⚙️"
+            title="System"
+            subtitle="Follow your device appearance"
+            accent="#475569"
             colors={colors}
-            onPress={toggleTheme}
+            selected={preference === "system"}
+            onPress={() => void setThemePreference("system")}
+          />
+          <SettingsRow
+            icon="☀️"
+            title="Light"
+            subtitle="Always use the light theme"
+            accent="#D97706"
+            colors={colors}
+            selected={preference === "light"}
+            onPress={() => void setThemePreference("light")}
+          />
+          <SettingsRow
+            icon="🌙"
+            title="Dark"
+            subtitle="Always use the dark theme"
+            accent="#0F172A"
+            colors={colors}
+            selected={preference === "dark"}
+            onPress={() => void setThemePreference("dark")}
           />
         </View>
 
@@ -189,12 +247,29 @@ export default function SettingsScreen() {
         </View>
 
         <Text style={[styles.footer, { color: colors.muted }]}>
-          CricScore © 2026 · Usama Apps Studio
+          CricScore © {new Date().getFullYear()} · Usama Apps Studio
         </Text>
       </ScrollView>
 
-      <Modal visible={showResetModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={showResetModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isResetting) {
+            setShowResetModal(false);
+          }
+        }}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: insets.top + 20,
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalCard,
@@ -215,27 +290,56 @@ export default function SettingsScreen() {
               <TouchableOpacity
                 style={[
                   styles.modalCancelButton,
-                  { borderColor: colors.border, backgroundColor: colors.card },
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: colors.card,
+                  },
+                  isResetting && styles.disabledButton,
                 ]}
                 onPress={() => setShowResetModal(false)}
-              >
+                disabled={isResetting}
+              
+  accessibilityRole="button"
+>
                 <Text style={[styles.modalCancelText, { color: colors.text }]}>
                   Cancel
                 </Text>
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={styles.modalDeleteButton}
+                style={[
+                  styles.modalDeleteButton,
+                  isResetting && styles.disabledButton,
+                ]}
                 onPress={resetAllMatches}
-              >
-                <Text style={styles.modalDeleteText}>Delete All</Text>
+                disabled={isResetting}
+              
+  accessibilityRole="button"
+>
+                <Text style={styles.modalDeleteText}>
+                  {isResetting ? "Deleting..." : "Delete All"}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      <Modal visible={showSuccessModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal
+        visible={showSuccessModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowSuccessModal(false)}
+      >
+        <View
+          style={[
+            styles.modalOverlay,
+            {
+              paddingTop: insets.top + 20,
+              paddingBottom: insets.bottom + 20,
+            },
+          ]}
+        >
           <View
             style={[
               styles.modalCard,
@@ -257,7 +361,9 @@ export default function SettingsScreen() {
                 { backgroundColor: colors.primary },
               ]}
               onPress={() => setShowSuccessModal(false)}
-            >
+            
+  accessibilityRole="button"
+>
               <Text style={styles.modalOkText}>OK</Text>
             </TouchableOpacity>
           </View>
@@ -275,6 +381,7 @@ function SettingsRow({
   colors,
   onPress,
   titleColor,
+  selected = false,
 }: {
   icon: string;
   title: string;
@@ -283,12 +390,16 @@ function SettingsRow({
   colors: any;
   onPress: () => void;
   titleColor?: string;
+  selected?: boolean;
 }) {
   return (
     <TouchableOpacity
       style={[styles.row, { borderColor: colors.border }]}
       onPress={onPress}
       activeOpacity={0.7}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ selected }}
     >
       <View style={[styles.iconBox, { backgroundColor: accent }]}>
         <Text style={styles.iconText}>{icon}</Text>
@@ -301,7 +412,9 @@ function SettingsRow({
           {subtitle}
         </Text>
       </View>
-      <Text style={[styles.rowArrow, { color: colors.primaryLight }]}>›</Text>
+      <Text style={[styles.rowArrow, { color: colors.primaryLight }]}>
+        {selected ? "✓" : "›"}
+      </Text>
     </TouchableOpacity>
   );
 }
@@ -401,9 +514,12 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0,0,0,0.65)",
     justifyContent: "center",
     alignItems: "center",
-    padding: 22,
+    paddingHorizontal: 22,
   },
   modalCard: {
+    maxWidth: 480,
+    maxHeight: "90%",
+    alignSelf: "center",
     width: "100%",
     borderRadius: 24,
     padding: 20,
@@ -428,9 +544,16 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 8,
   },
-  modalActions: { flexDirection: "row", gap: 12, marginTop: 20, width: "100%" },
+  modalActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    marginTop: 20,
+    width: "100%",
+  },
   modalCancelButton: {
     flex: 1,
+    minWidth: 130,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: "center",
@@ -439,6 +562,7 @@ const styles = StyleSheet.create({
   modalCancelText: { fontSize: 14, fontWeight: "900" },
   modalDeleteButton: {
     flex: 1,
+    minWidth: 130,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: "center",
@@ -462,4 +586,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   modalOkText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
+  disabledButton: {
+    opacity: 0.55,
+  },
 });

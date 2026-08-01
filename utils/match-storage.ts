@@ -16,27 +16,59 @@ export type SavedMatch = {
 
 const STORAGE_KEY = "CRICKET_SCORECARD_MATCHES";
 
+let mutationQueue: Promise<void> = Promise.resolve();
+
+function queueMutation(task: () => Promise<void>): Promise<void> {
+  const nextTask = mutationQueue.catch(() => undefined).then(task);
+
+  mutationQueue = nextTask.catch(() => undefined);
+
+  return nextTask;
+}
+
 export async function getSavedMatches(): Promise<SavedMatch[]> {
-  const raw = await AsyncStorage.getItem(STORAGE_KEY);
-  if (!raw) return [];
-  return JSON.parse(raw);
-}
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
 
-export async function saveMatch(match: SavedMatch) {
-  const matches = await getSavedMatches();
-  const existingIndex = matches.findIndex((m) => m.id === match.id);
+    if (!raw) {
+      return [];
+    }
 
-  if (existingIndex >= 0) {
-    matches[existingIndex] = match;
-  } else {
-    matches.unshift(match);
+    const parsed: unknown = JSON.parse(raw);
+
+    return Array.isArray(parsed) ? (parsed as SavedMatch[]) : [];
+  } catch (error) {
+    console.warn("Unable to read saved matches.", error);
+    return [];
   }
-
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(matches));
 }
 
-export async function deleteMatch(id: string) {
-  const matches = await getSavedMatches();
-  const updated = matches.filter((m) => m.id !== id);
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+export function saveMatch(match: SavedMatch): Promise<void> {
+  return queueMutation(async () => {
+    const matches = await getSavedMatches();
+    const existingIndex = matches.findIndex((item) => item.id === match.id);
+
+    if (existingIndex >= 0) {
+      matches[existingIndex] = match;
+    } else {
+      matches.unshift(match);
+    }
+
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(matches));
+  });
+}
+
+export function deleteMatch(id: string): Promise<void> {
+  return queueMutation(async () => {
+    const matches = await getSavedMatches();
+    const updatedMatches = matches.filter((item) => item.id !== id);
+
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updatedMatches));
+  });
+}
+
+export function clearSavedMatches(): Promise<void> {
+  return queueMutation(async () => {
+    await AsyncStorage.removeItem(STORAGE_KEY);
+  });
 }

@@ -9,12 +9,16 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { useAppTheme } from "@/utils/theme-context";
 
 export default function TossScreen() {
   const { colors, isDark } = useAppTheme();
+  const insets = useSafeAreaInsets();
 
   const [result, setResult] = useState<"Heads" | "Tails" | "">("");
   const [isFlipping, setIsFlipping] = useState(false);
@@ -85,7 +89,11 @@ export default function TossScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.back()}
-        >
+          accessibilityLabel="Go back"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -102,7 +110,11 @@ export default function TossScreen() {
             { backgroundColor: colors.screen, borderColor: colors.border },
           ]}
           onPress={() => router.replace("/home")}
-        >
+          accessibilityLabel="Go home"
+          hitSlop={10}
+        
+  accessibilityRole="button"
+>
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -111,7 +123,12 @@ export default function TossScreen() {
         style={{ flex: 1 }}
         contentContainerStyle={[
           styles.scrollContent,
-          { backgroundColor: colors.background },
+          {
+            width: "100%",
+            maxWidth: 720,
+            alignSelf: "center",
+            backgroundColor: colors.background,
+          },
         ]}
         showsVerticalScrollIndicator={false}
       >
@@ -148,9 +165,7 @@ export default function TossScreen() {
             </Text>
           </View>
 
-          <View
-            style={[styles.divider, { backgroundColor: colors.border }]}
-          />
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
           {/* Coin */}
           <View style={styles.coinArea}>
@@ -202,7 +217,9 @@ export default function TossScreen() {
             disabled={isFlipping}
             onPress={tossCoin}
             activeOpacity={0.82}
-          >
+          
+  accessibilityRole="button"
+>
             <Text style={styles.tossButtonIcon}>
               {isFlipping ? "🔄" : "🪙"}
             </Text>
@@ -217,9 +234,7 @@ export default function TossScreen() {
               style={[
                 styles.resultRow,
                 {
-                  backgroundColor: isDark
-                    ? "rgba(34,197,94,0.10)"
-                    : "#DCFCE7",
+                  backgroundColor: isDark ? "rgba(34,197,94,0.10)" : "#DCFCE7",
                   borderColor: colors.primaryLight,
                 },
               ]}
@@ -261,64 +276,95 @@ export default function TossScreen() {
       </ScrollView>
 
       {/* Result Modal */}
-      <Modal visible={showResultModal} transparent animationType="fade">
+      <Modal
+        visible={showResultModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowResultModal(false)}
+      >
         <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: colors.screen, borderColor: colors.border },
+          <ScrollView
+            style={styles.modalScroll}
+            contentContainerStyle={[
+              styles.modalScrollContent,
+              {
+                paddingTop: Math.max(insets.top, 16),
+                paddingBottom: Math.max(insets.bottom, 16),
+              },
             ]}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
           >
             <View
               style={[
-                styles.modalCoinCircle,
-                {
-                  backgroundColor: isDark ? "rgba(250,204,21,0.14)" : "#FEF3C7",
-                  borderColor: isDark ? "#FACC15" : "#D97706",
-                },
+                styles.modalCard,
+                { backgroundColor: colors.screen, borderColor: colors.border },
               ]}
             >
-              <Text style={styles.modalCoinIcon}>🪙</Text>
-            </View>
-
-            <Text style={[styles.modalTitle, { color: colors.text }]}>
-              Toss Result
-            </Text>
-
-            <View
-              style={[
-                styles.modalResultBadge,
-                {
-                  backgroundColor: isDark
-                    ? "rgba(34,197,94,0.12)"
-                    : "#DCFCE7",
-                  borderColor: colors.primaryLight,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.modalResultText, { color: colors.primaryLight }]}
+              <View
+                style={[
+                  styles.modalCoinCircle,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(250,204,21,0.14)"
+                      : "#FEF3C7",
+                    borderColor: isDark ? "#FACC15" : "#D97706",
+                  },
+                ]}
               >
-                {result.toUpperCase()}
+                <Text style={styles.modalCoinIcon}>🪙</Text>
+              </View>
+
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                Toss Result
               </Text>
+
+              <View
+                style={[
+                  styles.modalResultBadge,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(34,197,94,0.12)"
+                      : "#DCFCE7",
+                    borderColor: colors.primaryLight,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.modalResultText,
+                    { color: colors.primaryLight },
+                  ]}
+                >
+                  {result.toUpperCase()}
+                </Text>
+              </View>
+
+              <Text style={[styles.modalSubtitle, { color: colors.muted }]}>
+                The coin landed on {result}.
+              </Text>
+
+              <View
+                style={[
+                  styles.modalDivider,
+                  { backgroundColor: colors.border },
+                ]}
+              />
+
+              <TouchableOpacity
+                style={[
+                  styles.modalButton,
+                  { backgroundColor: colors.primary },
+                ]}
+                onPress={() => setShowResultModal(false)}
+                activeOpacity={0.84}
+              
+  accessibilityRole="button"
+>
+                <Text style={styles.modalButtonText}>Continue</Text>
+              </TouchableOpacity>
             </View>
-
-            <Text style={[styles.modalSubtitle, { color: colors.muted }]}>
-              The coin landed on {result}.
-            </Text>
-
-            <View
-              style={[styles.modalDivider, { backgroundColor: colors.border }]}
-            />
-
-            <TouchableOpacity
-              style={[styles.modalButton, { backgroundColor: colors.primary }]}
-              onPress={() => setShowResultModal(false)}
-              activeOpacity={0.84}
-            >
-              <Text style={styles.modalButtonText}>Continue</Text>
-            </TouchableOpacity>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </SafeAreaView>
@@ -470,7 +516,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#000",
-    shadowOpacity: 0.20,
+    shadowOpacity: 0.2,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
@@ -568,12 +614,25 @@ const styles = StyleSheet.create({
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.75)",
+  },
+  modalScroll: {
+    flex: 1,
+    width: "100%",
+  },
+  modalScrollContent: {
+    flexGrow: 1,
+    width: "100%",
     justifyContent: "center",
-    padding: 24,
+    alignItems: "center",
+    paddingHorizontal: 20,
   },
   modalCard: {
+    width: "100%",
+    maxWidth: 380,
+    maxHeight: "90%",
+    alignSelf: "center",
     borderRadius: 24,
-    padding: 24,
+    padding: 22,
     borderWidth: 1,
     alignItems: "center",
     shadowColor: "#000",
