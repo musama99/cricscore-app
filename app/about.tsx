@@ -20,7 +20,7 @@ const WEBSITE_URL = "https://musama99.github.io/usama-apps-studio/";
 const APP_PAGE_URL =
   "https://musama99.github.io/usama-apps-studio/apps/cricscore/";
 const PRIVACY_URL =
-  "https://musama99.github.io/usama-apps-studio/privacy/index.html";
+  "https://musama99.github.io/usama-apps-studio/privacy/cricscore.html";
 const SUPPORT_URL = "https://musama99.github.io/usama-apps-studio/support/";
 const PLAY_STORE_URL = `https://play.google.com/store/apps/details?id=${PACKAGE_NAME}`;
 
@@ -60,9 +60,8 @@ export default function AboutScreen() {
           accessibilityLabel="Go back"
           hitSlop={10}
           activeOpacity={0.7}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -77,9 +76,8 @@ export default function AboutScreen() {
           accessibilityLabel="Go home"
           hitSlop={10}
           activeOpacity={0.7}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -127,9 +125,8 @@ export default function AboutScreen() {
             style={[styles.primaryButton, { backgroundColor: colors.primary }]}
             onPress={checkForUpdates}
             activeOpacity={0.85}
-          
-  accessibilityRole="button"
->
+            accessibilityRole="button"
+          >
             <Text style={styles.primaryButtonText}>Check for Updates</Text>
           </TouchableOpacity>
         </View>
@@ -144,7 +141,6 @@ export default function AboutScreen() {
             App Info
           </Text>
           <InfoRow label="Version" value={APP_VERSION} colors={colors} />
-          <InfoRow label="Package" value={PACKAGE_NAME} colors={colors} />
           <InfoRow label="Mode" value="Offline first" colors={colors} />
           <InfoRow label="Platform" value="Android first" colors={colors} />
           <InfoRow
@@ -267,9 +263,8 @@ function LinkRow({
       style={[styles.linkRow, { borderColor: colors.border }]}
       onPress={onPress}
       activeOpacity={0.75}
-    
-  accessibilityRole="button"
->
+      accessibilityRole="button"
+    >
       <View
         style={[styles.linkIcon, { backgroundColor: colors.primary + "22" }]}
       >

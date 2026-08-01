@@ -254,7 +254,7 @@ export default function CreateMatchScreen() {
     >
       <KeyboardAvoidingView
         style={[styles.keyboardView, { backgroundColor: colors.background }]}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <View
           style={[
@@ -298,16 +298,18 @@ export default function CreateMatchScreen() {
 
         <ScrollView
           ref={scrollViewRef}
+          style={styles.scrollView}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          overScrollMode="never"
           contentContainerStyle={[
             styles.container,
             {
               width: "100%",
               maxWidth: 720,
               alignSelf: "center",
-              paddingBottom: Math.max(insets.bottom + 140, 160),
+              paddingBottom: Math.max(insets.bottom + 24, 32),
             },
           ]}
         >
@@ -664,6 +666,9 @@ const styles = StyleSheet.create({
   keyboardView: {
     flex: 1,
   },
+  scrollView: {
+    flex: 1,
+  },
 
   header: {
     flexDirection: "row",
@@ -763,11 +768,13 @@ const styles = StyleSheet.create({
   },
 
   startButton: {
+    minHeight: 50,
     borderRadius: 16,
     paddingVertical: 12,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 0,
+    marginTop: 2,
+    marginBottom: 4,
     flexDirection: "row",
     shadowColor: "#000",
     shadowOpacity: 0.14,

@@ -12,14 +12,12 @@ function AppNavigator() {
 
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
-        <Stack.Screen name="(tabs)" />
         <Stack.Screen name="create-match" />
         <Stack.Screen name="toss" />
         <Stack.Screen name="scoring" />
         <Stack.Screen name="scorecard" />
         <Stack.Screen name="match-history" />
         <Stack.Screen name="match-summary" />
-        <Stack.Screen name="splash_old" />
         <Stack.Screen name="home" />
         <Stack.Screen name="help-guide" />
         <Stack.Screen name="settings" />

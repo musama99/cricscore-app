@@ -20,7 +20,7 @@ import { useAppTheme } from "@/utils/theme-context";
 
 const SUPPORT_URL = "https://musama99.github.io/usama-apps-studio/support/";
 const PRIVACY_URL =
-  "https://musama99.github.io/usama-apps-studio/privacy/index.html";
+  "https://musama99.github.io/usama-apps-studio/privacy/cricscore.html";
 export default function SettingsScreen() {
   const { colors, preference, setThemePreference } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -81,9 +81,8 @@ export default function SettingsScreen() {
           onPress={() => router.back()}
           accessibilityLabel="Go back"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -97,9 +96,8 @@ export default function SettingsScreen() {
           onPress={() => router.replace("/home")}
           accessibilityLabel="Go home"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -122,7 +120,7 @@ export default function SettingsScreen() {
           </Text>
           <SettingsRow
             icon="⚙️"
-            title="System"
+            title="Automatic"
             subtitle="Follow your device appearance"
             accent="#475569"
             colors={colors}
@@ -298,9 +296,8 @@ export default function SettingsScreen() {
                 ]}
                 onPress={() => setShowResetModal(false)}
                 disabled={isResetting}
-              
-  accessibilityRole="button"
->
+                accessibilityRole="button"
+              >
                 <Text style={[styles.modalCancelText, { color: colors.text }]}>
                   Cancel
                 </Text>
@@ -313,9 +310,8 @@ export default function SettingsScreen() {
                 ]}
                 onPress={resetAllMatches}
                 disabled={isResetting}
-              
-  accessibilityRole="button"
->
+                accessibilityRole="button"
+              >
                 <Text style={styles.modalDeleteText}>
                   {isResetting ? "Deleting..." : "Delete All"}
                 </Text>
@@ -361,9 +357,8 @@ export default function SettingsScreen() {
                 { backgroundColor: colors.primary },
               ]}
               onPress={() => setShowSuccessModal(false)}
-            
-  accessibilityRole="button"
->
+              accessibilityRole="button"
+            >
               <Text style={styles.modalOkText}>OK</Text>
             </TouchableOpacity>
           </View>

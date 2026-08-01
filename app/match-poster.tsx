@@ -4,7 +4,6 @@ import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import React, { useMemo, useRef, useState } from "react";
 import {
-  useWindowDimensions,
   Image,
   ImageBackground,
   Linking,
@@ -13,6 +12,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import {
@@ -406,10 +406,7 @@ export default function MatchPosterScreen() {
     [allBatters, allBowlers],
   );
 
-  const posterWidth = Math.min(
-    Math.max(width - 28, 280),
-    430,
-  );
+  const posterWidth = Math.min(Math.max(width - 28, 280), 430);
   const posterHeight = posterWidth * (16 / 9);
   const matchType = firstInnings?.totalOvers
     ? `${firstInnings.totalOvers} Overs Match`
@@ -461,7 +458,13 @@ export default function MatchPosterScreen() {
     setIsSharing(true);
 
     try {
-      uri = await capturePoster();
+      const capturedUri = await capturePoster();
+
+      if (!capturedUri) {
+        throw new Error("Poster capture did not return a file.");
+      }
+
+      uri = capturedUri;
       const canShare = await Sharing.isAvailableAsync();
 
       if (!canShare) {
@@ -472,7 +475,7 @@ export default function MatchPosterScreen() {
         return;
       }
 
-      await Sharing.shareAsync(uri, {
+      await Sharing.shareAsync(capturedUri, {
         dialogTitle: `${matchName} Poster`,
         mimeType: "image/png",
       });
@@ -483,7 +486,9 @@ export default function MatchPosterScreen() {
       );
     } finally {
       if (uri) {
-        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(
+          () => undefined,
+        );
       }
       setIsSharing(false);
     }
@@ -517,8 +522,14 @@ export default function MatchPosterScreen() {
         return;
       }
 
-      uri = await capturePoster();
-      await MediaLibrary.saveToLibraryAsync(uri);
+      const capturedUri = await capturePoster();
+
+      if (!capturedUri) {
+        throw new Error("Poster capture did not return a file.");
+      }
+
+      uri = capturedUri;
+      await MediaLibrary.saveToLibraryAsync(capturedUri);
 
       showNotice(
         "Poster Saved",
@@ -531,7 +542,9 @@ export default function MatchPosterScreen() {
       );
     } finally {
       if (uri) {
-        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(
+          () => undefined,
+        );
       }
       setIsSaving(false);
     }
@@ -552,11 +565,10 @@ export default function MatchPosterScreen() {
           <TouchableOpacity
             style={[styles.primaryButton, { backgroundColor: colors.primary }]}
             onPress={() => router.back()}
-          accessibilityLabel="Go back"
-          hitSlop={10}
-          
-  accessibilityRole="button"
->
+            accessibilityLabel="Go back"
+            hitSlop={10}
+            accessibilityRole="button"
+          >
             <Text style={styles.primaryButtonText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -1184,8 +1196,8 @@ export default function MatchPosterScreen() {
         onPress={() => setTheme(config.key)}
         accessibilityLabel={`Use ${config.label} poster theme`}
         accessibilityState={{ selected }}
-  accessibilityRole="button"
->
+        accessibilityRole="button"
+      >
         <View style={styles.themePreview}>
           <Image
             source={THEME_BACKGROUNDS[config.key]}
@@ -1240,9 +1252,8 @@ export default function MatchPosterScreen() {
           onPress={() => router.back()}
           accessibilityLabel="Go back"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -1267,9 +1278,8 @@ export default function MatchPosterScreen() {
           disabled={isSaving || isSharing}
           accessibilityLabel="Save poster"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.downloadText, { color: colors.text }]}>
             {isSaving ? "…" : "⇩"}
           </Text>
@@ -1330,9 +1340,8 @@ export default function MatchPosterScreen() {
             onPress={savePoster}
             disabled={isSaving || isSharing}
             accessibilityLabel="Save poster"
-          
-  accessibilityRole="button"
->
+            accessibilityRole="button"
+          >
             <Text
               style={[styles.saveButtonText, { color: activeTheme.accent }]}
             >
@@ -1348,9 +1357,8 @@ export default function MatchPosterScreen() {
             onPress={sharePoster}
             disabled={isSaving || isSharing}
             accessibilityLabel="Share poster"
-          
-  accessibilityRole="button"
->
+            accessibilityRole="button"
+          >
             <Text
               style={[
                 styles.shareButtonText,
@@ -1400,9 +1408,8 @@ export default function MatchPosterScreen() {
                     { backgroundColor: colors.primary },
                   ]}
                   onPress={openAppSettings}
-                
-  accessibilityRole="button"
->
+                  accessibilityRole="button"
+                >
                   <Text style={styles.modalButtonText}>Open Settings</Text>
                 </TouchableOpacity>
 
@@ -1417,9 +1424,8 @@ export default function MatchPosterScreen() {
                     },
                   ]}
                   onPress={closeNotice}
-                
-  accessibilityRole="button"
->
+                  accessibilityRole="button"
+                >
                   <Text
                     style={[styles.modalButtonText, { color: colors.text }]}
                   >
@@ -1434,9 +1440,8 @@ export default function MatchPosterScreen() {
                   { backgroundColor: colors.primary },
                 ]}
                 onPress={closeNotice}
-              
-  accessibilityRole="button"
->
+                accessibilityRole="button"
+              >
                 <Text style={styles.modalButtonText}>OK</Text>
               </TouchableOpacity>
             )}

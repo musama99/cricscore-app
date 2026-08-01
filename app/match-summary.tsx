@@ -388,8 +388,14 @@ export default function MatchSummaryScreen() {
         return;
       }
 
-      uri = await captureSummaryImage();
-      await Sharing.shareAsync(uri, {
+      const capturedUri = await captureSummaryImage();
+
+      if (!capturedUri) {
+        throw new Error("Summary capture did not return a file.");
+      }
+
+      uri = capturedUri;
+      await Sharing.shareAsync(capturedUri, {
         dialogTitle: `${matchName} Summary`,
         mimeType: "image/png",
       });
@@ -432,8 +438,14 @@ export default function MatchSummaryScreen() {
         return;
       }
 
-      uri = await captureSummaryImage();
-      await MediaLibrary.saveToLibraryAsync(uri);
+      const capturedUri = await captureSummaryImage();
+
+      if (!capturedUri) {
+        throw new Error("Summary capture did not return a file.");
+      }
+
+      uri = capturedUri;
+      await MediaLibrary.saveToLibraryAsync(capturedUri);
       showNotice(
         "Image Saved",
         "Match summary image has been saved to your gallery.",
