@@ -5,13 +5,13 @@ import * as Sharing from "expo-sharing";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BackHandler,
-  useWindowDimensions,
   Linking,
   Modal,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import {
@@ -27,6 +27,11 @@ import Svg, {
 } from "react-native-svg";
 import { captureRef } from "react-native-view-shot";
 
+import {
+  getHighQualityCaptureSize,
+  isValidImageExportLayout,
+  type ImageExportLayout,
+} from "@/utils/image-export";
 import { useAppTheme } from "@/utils/theme-context";
 
 type DeliveryType =
@@ -85,6 +90,15 @@ type InningsSnapshot = {
   currentBowler: string;
   balls: Ball[];
   target?: number;
+  superOverRounds?: SuperOverRound[];
+};
+
+type SuperOverRound = {
+  round: number;
+  battingFirstTeam: string;
+  firstInnings: InningsSnapshot;
+  secondInnings: InningsSnapshot;
+  result: string;
 };
 
 type BatterScore = {
@@ -528,7 +542,7 @@ const oversFromBalls = (legalBalls: number) => {
 
 const getMatchCompletedMessage = (message?: string) => {
   const result = (message || "").trim().replace(/\.$/, "");
-  const emoji = result.toLowerCase().includes("Tied") ? "🤝" : "🏆";
+  const emoji = result.toLowerCase().includes("tied") ? "🤝" : "🏆";
   return `Match Completed🎉\n\n${result} ${emoji}`;
 };
 
@@ -551,6 +565,41 @@ const formatDismissal = (ball: Ball) => {
       return `run out (${helper})`;
     default:
       return "out";
+  }
+};
+
+const parseInningsSnapshot = (value: unknown): InningsSnapshot | null => {
+  try {
+    if (!value) return null;
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return parsed &&
+      typeof parsed === "object" &&
+      Array.isArray((parsed as InningsSnapshot).balls)
+      ? (parsed as InningsSnapshot)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
+  try {
+    if (!value) return [];
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item): item is SuperOverRound =>
+            Boolean(
+              item &&
+                parseInningsSnapshot(item.firstInnings) &&
+                parseInningsSnapshot(item.secondInnings),
+            ),
+        )
+      : [];
+  } catch {
+    return [];
   }
 };
 
@@ -613,18 +662,37 @@ export default function ScorecardScreen() {
     }
   }, [params.retiredPlayers]);
 
-  const firstInningsData = useMemo<InningsSnapshot | null>(() => {
-    try {
-      const value = params.firstInningsData;
-      if (!value) return null;
-      const parsed = JSON.parse(String(value));
-      return parsed && Array.isArray(parsed.balls) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }, [params.firstInningsData]);
+  const isSuperOverRoute = String(params.isSuperOver || "") === "true";
+  const superOverRoundNumber = Math.max(
+    1,
+    Number(params.superOverRound || 1),
+  );
 
-  const currentInningsData = useMemo<InningsSnapshot>(() => {
+  const routeFirstInningsData = useMemo(
+    () => parseInningsSnapshot(params.firstInningsData),
+    [params.firstInningsData],
+  );
+
+  const originalFirstInningsData = useMemo(
+    () =>
+      parseInningsSnapshot(params.originalFirstInningsData) ||
+      routeFirstInningsData,
+    [params.originalFirstInningsData, routeFirstInningsData],
+  );
+
+  const originalSecondInningsData = useMemo(
+    () =>
+      parseInningsSnapshot(params.originalSecondInningsData) ||
+      parseInningsSnapshot(params.secondInningsData),
+    [params.originalSecondInningsData, params.secondInningsData],
+  );
+
+  const superOverFirstInningsData = useMemo(
+    () => parseInningsSnapshot(params.superOverFirstInningsData),
+    [params.superOverFirstInningsData],
+  );
+
+  const routeCurrentInningsData = useMemo<InningsSnapshot>(() => {
     return {
       innings: inningsNumber,
       matchName: routeMatchName,
@@ -662,7 +730,33 @@ export default function ScorecardScreen() {
     target,
   ]);
 
-  const hasTwoInningsView = Boolean(firstInningsData && inningsNumber === 2);
+  const currentInningsData =
+    isMatchOver && originalSecondInningsData
+      ? originalSecondInningsData
+      : routeCurrentInningsData;
+
+  const firstInningsData = originalFirstInningsData;
+
+  const superOverRounds = useMemo(() => {
+    const explicitRounds = parseSuperOverRounds(params.superOverRounds);
+
+    if (explicitRounds.length > 0) return explicitRounds;
+
+    return parseSuperOverRounds(
+      originalSecondInningsData?.superOverRounds ||
+        routeCurrentInningsData.superOverRounds,
+    );
+  }, [
+    originalSecondInningsData?.superOverRounds,
+    params.superOverRounds,
+    routeCurrentInningsData.superOverRounds,
+  ]);
+
+  const hasTwoInningsView = Boolean(
+    firstInningsData &&
+      inningsNumber === 2 &&
+      (!isSuperOverRoute || isMatchOver),
+  );
   const [selectedInnings, setSelectedInnings] = useState<"first" | "second">(
     hasTwoInningsView ? "second" : "first",
   );
@@ -670,6 +764,10 @@ export default function ScorecardScreen() {
     useState<ScorecardSection>("scorecard");
 
   const scorecardCaptureRef = useRef<View | null>(null);
+  const exportImageLayoutRef = useRef<ImageExportLayout>({
+    width: 0,
+    height: 0,
+  });
   const [isExportCaptureVisible, setIsExportCaptureVisible] = useState(false);
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [noticeIcon, setNoticeIcon] = useState("✅");
@@ -719,7 +817,22 @@ export default function ScorecardScreen() {
       });
     });
 
+  const waitForExportLayout = async () => {
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      if (isValidImageExportLayout(exportImageLayoutRef.current)) {
+        return exportImageLayoutRef.current;
+      }
+
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    }
+
+    return exportImageLayoutRef.current;
+  };
+
   const captureScorecardImage = async () => {
+    exportImageLayoutRef.current = { width: 0, height: 0 };
     setIsExportCaptureVisible(true);
     await waitForExportView();
 
@@ -728,10 +841,26 @@ export default function ScorecardScreen() {
         throw new Error("Scorecard view is not ready.");
       }
 
+      const exportLayout = await waitForExportLayout();
+      const captureSize = isValidImageExportLayout(exportLayout)
+        ? getHighQualityCaptureSize(
+            exportLayout,
+            1440,
+            18000,
+            22_000_000,
+          )
+        : null;
+
       return await captureRef(scorecardCaptureRef.current, {
         format: "png",
         quality: 1,
         result: "tmpfile",
+        ...(captureSize
+          ? {
+              width: captureSize.width,
+              height: captureSize.height,
+            }
+          : {}),
       });
     } finally {
       setIsExportCaptureVisible(false);
@@ -757,7 +886,10 @@ export default function ScorecardScreen() {
         return;
       }
 
-      await Sharing.shareAsync(uri);
+      await Sharing.shareAsync(uri, {
+        dialogTitle: `${matchName} Scorecard`,
+        mimeType: "image/png",
+      });
     } catch (error) {
       console.log("Share image error", error);
       showNotice(
@@ -767,7 +899,9 @@ export default function ScorecardScreen() {
       );
     } finally {
       if (uri) {
-        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(
+          () => undefined,
+        );
       }
       setIsSharing(false);
     }
@@ -820,14 +954,17 @@ export default function ScorecardScreen() {
       );
     } finally {
       if (uri) {
-        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+        await FileSystem.deleteAsync(uri, { idempotent: true }).catch(
+          () => undefined,
+        );
       }
       setIsSaving(false);
     }
   };
 
-  const displayData =
-    selectedInnings === "first" && firstInningsData
+  const displayData = isSuperOverRoute && !isMatchOver
+    ? routeCurrentInningsData
+    : selectedInnings === "first" && firstInningsData
       ? firstInningsData
       : currentInningsData;
 
@@ -1267,6 +1404,42 @@ export default function ScorecardScreen() {
   }, [balls]);
 
   const startSecondInningsFromScorecard = () => {
+    if (isSuperOverRoute && superOverFirstInningsData) {
+      const secondInningsTarget =
+        superOverFirstInningsData.target ||
+        superOverFirstInningsData.totalRuns + 1;
+
+      router.replace({
+        pathname: "/scoring",
+        params: {
+          matchId: routeMatchId,
+          matchName: routeMatchName,
+          battingTeam: superOverFirstInningsData.bowlingTeam,
+          bowlingTeam: superOverFirstInningsData.battingTeam,
+          overs: "1",
+          wickets: "2",
+          innings: "2",
+          target: String(secondInningsTarget),
+          isSuperOver: "true",
+          superOverRound: String(superOverRoundNumber),
+          firstInningsData: originalFirstInningsData
+            ? JSON.stringify(originalFirstInningsData)
+            : "",
+          originalFirstInningsData: originalFirstInningsData
+            ? JSON.stringify(originalFirstInningsData)
+            : "",
+          originalSecondInningsData: originalSecondInningsData
+            ? JSON.stringify(originalSecondInningsData)
+            : "",
+          superOverFirstInningsData: JSON.stringify(
+            superOverFirstInningsData,
+          ),
+          superOverRounds: JSON.stringify(superOverRounds),
+        },
+      });
+      return;
+    }
+
     if (!firstInningsData) return;
 
     const secondInningsTarget =
@@ -1292,7 +1465,7 @@ export default function ScorecardScreen() {
   };
 
   const goToMatchSummary = () => {
-    if (!firstInningsData || !isMatchOver) return;
+    if (!firstInningsData || !currentInningsData || !isMatchOver) return;
 
     router.push({
       pathname: "/match-summary",
@@ -1300,7 +1473,11 @@ export default function ScorecardScreen() {
         matchName: routeMatchName,
         matchResultMessage,
         firstInningsData: JSON.stringify(firstInningsData),
-        secondInningsData: JSON.stringify(currentInningsData),
+        secondInningsData: JSON.stringify({
+          ...currentInningsData,
+          superOverRounds,
+        }),
+        superOverRounds: JSON.stringify(superOverRounds),
       },
     });
   };
@@ -1345,21 +1522,16 @@ export default function ScorecardScreen() {
           pdfSecondInnings && isMatchOver ? matchResultMessage : "",
         firstInningsData: JSON.stringify(pdfFirstInnings),
         secondInningsData: pdfSecondInnings
-          ? JSON.stringify(pdfSecondInnings)
+          ? JSON.stringify({ ...pdfSecondInnings, superOverRounds })
           : "",
+        superOverRounds: JSON.stringify(superOverRounds),
       },
     });
   };
 
-  const chartWidth = Math.min(
-    Math.max(width - 32, 280),
-    900,
-  );
+  const chartWidth = Math.min(Math.max(width - 32, 280), 900);
 
-  const exportImageWidth = Math.min(
-    430,
-    Math.max(320, width - 28),
-  );
+  const exportImageWidth = Math.min(430, Math.max(320, width - 28));
 
   const renderExportHeroCard = () => (
     <View
@@ -1886,9 +2058,8 @@ export default function ScorecardScreen() {
           onPress={() => router.back()}
           accessibilityLabel="Go back"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -1909,9 +2080,8 @@ export default function ScorecardScreen() {
           onPress={() => router.replace("/home")}
           accessibilityLabel="Go home"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -1942,6 +2112,9 @@ export default function ScorecardScreen() {
                   width: exportImageWidth,
                 },
               ]}
+              onLayout={(event) => {
+                exportImageLayoutRef.current = event.nativeEvent.layout;
+              }}
             >
               {renderExportImageContent()}
             </View>
@@ -1967,9 +2140,8 @@ export default function ScorecardScreen() {
                       },
                     ]}
                     onPress={() => setSelectedInnings("first")}
-                  
-  accessibilityRole="button"
->
+                    accessibilityRole="button"
+                  >
                     <Text
                       style={[
                         styles.inningsTabText,
@@ -1995,9 +2167,8 @@ export default function ScorecardScreen() {
                       },
                     ]}
                     onPress={() => setSelectedInnings("second")}
-                  
-  accessibilityRole="button"
->
+                    accessibilityRole="button"
+                  >
                     <Text
                       style={[
                         styles.inningsTabText,
@@ -2176,9 +2347,8 @@ export default function ScorecardScreen() {
                       <TouchableOpacity
                         style={styles.scorecardSummaryButton}
                         onPress={goToMatchSummary}
-                      
-  accessibilityRole="button"
->
+                        accessibilityRole="button"
+                      >
                         <Text style={styles.scorecardSummaryButtonText}>
                           View Match Summary
                         </Text>
@@ -2227,9 +2397,8 @@ export default function ScorecardScreen() {
                         },
                       ]}
                       onPress={() => setActiveSection(item.key)}
-                    
-  accessibilityRole="button"
->
+                      accessibilityRole="button"
+                    >
                       <View style={styles.sectionTabInner}>
                         <Text style={styles.sectionTabIcon}>{item.icon}</Text>
                         <Text
@@ -2986,7 +3155,10 @@ export default function ScorecardScreen() {
                     )}
                   </View>
 
-                  <ManhattanChart data={manhattanData} chartWidth={chartWidth} />
+                  <ManhattanChart
+                    data={manhattanData}
+                    chartWidth={chartWidth}
+                  />
                   <WormChart data={wormData} chartWidth={chartWidth} />
                 </>
               ) : null}
@@ -2994,17 +3166,114 @@ export default function ScorecardScreen() {
           )}
         </View>
 
+        {superOverRounds.length > 0 ? (
+          <View
+            style={[
+              styles.superOverScorecardSection,
+              {
+                backgroundColor: isDark ? "#1E1B4B" : "#F5F3FF",
+                borderColor: isDark ? "#7C3AED" : "#C4B5FD",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.superOverScorecardTitle,
+                { color: isDark ? "#DDD6FE" : "#5B21B6" },
+              ]}
+            >
+              ⚡ SUPER OVER
+            </Text>
+
+            {superOverRounds.map((round) => (
+              <View
+                key={`super-over-round-${round.round}`}
+                style={[
+                  styles.superOverRoundCard,
+                  {
+                    backgroundColor: colors.screen,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.superOverRoundTopRow}>
+                  <Text
+                    style={[
+                      styles.superOverRoundName,
+                      { color: colors.text },
+                    ]}
+                  >
+                    Round {round.round}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.superOverRoundOutcome,
+                      { color: colors.primaryLight },
+                    ]}
+                    numberOfLines={2}
+                  >
+                    {round.result}
+                  </Text>
+                </View>
+
+                <View style={styles.superOverScoresRow}>
+                  {[round.firstInnings, round.secondInnings].map(
+                    (inningsItem, index) => (
+                      <View
+                        key={`${round.round}-${index}`}
+                        style={[
+                          styles.superOverScoreBox,
+                          {
+                            backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.superOverTeamName,
+                            { color: colors.text },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {inningsItem.battingTeam}
+                        </Text>
+                        <Text style={styles.superOverScoreText}>
+                          {inningsItem.totalRuns}/{inningsItem.totalWicketsDown}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.superOverOversText,
+                            { color: colors.muted },
+                          ]}
+                        >
+                          {inningsItem.oversDisplay} overs
+                        </Text>
+                      </View>
+                    ),
+                  )}
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.exportActions}>
           <TouchableOpacity
             style={[styles.exportButton, { backgroundColor: colors.primary }]}
             onPress={shareScorecardImage}
             disabled={isSaving || isSharing}
             accessibilityLabel="Share scorecard image"
-          
-  accessibilityRole="button"
->
-            <Text style={styles.exportButtonText}>
-              {isSharing ? "Sharing..." : "📤 Share Image"}
+            accessibilityRole="button"
+          >
+            <Text
+              style={styles.exportButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              allowFontScaling={false}
+            >
+              {isSharing ? "Sharing…" : "📤 Share"}
             </Text>
           </TouchableOpacity>
 
@@ -3019,16 +3288,19 @@ export default function ScorecardScreen() {
             onPress={saveScorecardImage}
             disabled={isSaving || isSharing}
             accessibilityLabel="Save scorecard image"
-          
-  accessibilityRole="button"
->
+            accessibilityRole="button"
+          >
             <Text
               style={[
                 styles.exportOutlineButtonText,
                 { color: colors.primaryLight },
               ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              allowFontScaling={false}
             >
-              {isSaving ? "Saving..." : "💾 Save Image"}
+              {isSaving ? "Saving…" : "💾 Save"}
             </Text>
           </TouchableOpacity>
 
@@ -3042,16 +3314,20 @@ export default function ScorecardScreen() {
                 },
               ]}
               onPress={openPdfPreview}
-            
-  accessibilityRole="button"
->
+              accessibilityLabel="Open PDF preview"
+              accessibilityRole="button"
+            >
               <Text
                 style={[
                   styles.exportOutlineButtonText,
                   { color: colors.primaryLight },
                 ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                allowFontScaling={false}
               >
-                📄 PDF Preview
+                📄 PDF
               </Text>
             </TouchableOpacity>
           )}
@@ -3064,9 +3340,8 @@ export default function ScorecardScreen() {
               { backgroundColor: colors.primary },
             ]}
             onPress={startSecondInningsFromScorecard}
-          
-  accessibilityRole="button"
->
+            accessibilityRole="button"
+          >
             <Text style={styles.startSecondButtonText}>Start 2nd Innings</Text>
           </TouchableOpacity>
         ) : null}
@@ -3109,9 +3384,8 @@ export default function ScorecardScreen() {
                     { backgroundColor: colors.primary },
                   ]}
                   onPress={openAppSettings}
-                
-  accessibilityRole="button"
->
+                  accessibilityRole="button"
+                >
                   <Text style={styles.modalButtonText}>Open Settings</Text>
                 </TouchableOpacity>
 
@@ -3126,9 +3400,8 @@ export default function ScorecardScreen() {
                     },
                   ]}
                   onPress={closeNotice}
-                
-  accessibilityRole="button"
->
+                  accessibilityRole="button"
+                >
                   <Text
                     style={[styles.modalButtonText, { color: colors.text }]}
                   >
@@ -3143,9 +3416,8 @@ export default function ScorecardScreen() {
                   { backgroundColor: colors.primary },
                 ]}
                 onPress={closeNotice}
-              
-  accessibilityRole="button"
->
+                accessibilityRole="button"
+              >
                 <Text style={styles.modalButtonText}>OK</Text>
               </TouchableOpacity>
             )}
@@ -3814,35 +4086,115 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 18,
   },
-  exportActions: {
+  superOverScorecardSection: {
+    width: "100%",
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 12,
+    marginTop: 14,
+  },
+  superOverScorecardTitle: {
+    fontSize: 16,
+    fontWeight: "900",
+    textAlign: "center",
+    letterSpacing: 0.8,
+  },
+  superOverRoundCard: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 10,
+    marginTop: 10,
+  },
+  superOverRoundTopRow: {
+    alignItems: "center",
+  },
+  superOverRoundName: {
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  superOverRoundOutcome: {
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 2,
+  },
+  superOverScoresRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
+    gap: 8,
+    marginTop: 9,
+  },
+  superOverScoreBox: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    borderWidth: 1,
+    borderRadius: 11,
+    padding: 9,
+    alignItems: "center",
+  },
+  superOverTeamName: {
+    width: "100%",
+    fontSize: 11,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  superOverScoreText: {
+    color: "#22C55E",
+    fontSize: 20,
+    fontWeight: "900",
+    marginTop: 4,
+  },
+  superOverOversText: {
+    fontSize: 9,
+    fontWeight: "800",
+    marginTop: 2,
+  },
+  exportActions: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
     marginTop: 14,
   },
   exportButton: {
     flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    minWidth: 110,
-    paddingVertical: 13,
+    paddingVertical: 11,
+    paddingHorizontal: 4,
     alignItems: "center",
+    justifyContent: "center",
   },
   exportButtonText: {
+    width: "100%",
     color: "#FFFFFF",
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   exportOutlineButton: {
     flex: 1,
-    minWidth: 110,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    paddingVertical: 13,
+    paddingVertical: 11,
+    paddingHorizontal: 4,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
   },
   exportOutlineButtonText: {
-    fontSize: 13,
+    width: "100%",
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   modalOverlay: {
     flex: 1,

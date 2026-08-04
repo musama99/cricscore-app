@@ -142,6 +142,7 @@ export default function CreateMatchScreen() {
 
   const optionStyle = (active: boolean) => [
     styles.optionButton,
+    isCompactLayout && styles.optionButtonCompact,
     {
       backgroundColor: active ? colors.primary : isDark ? "#0F172A" : "#FFFFFF",
       borderColor: active ? colors.primary : colors.border,
@@ -484,7 +485,12 @@ export default function CreateMatchScreen() {
               Toss Won By <Text style={styles.requiredStar}>*</Text>
             </Text>
 
-            <View style={styles.optionRow}>
+            <View
+              style={[
+                styles.optionRow,
+                isCompactLayout && styles.optionRowCompact,
+              ]}
+            >
               <TouchableOpacity
                 accessibilityRole="button"
                 style={optionStyle(tossWinner === "teamA")}
@@ -493,7 +499,13 @@ export default function CreateMatchScreen() {
                 accessibilityState={{ selected: tossWinner === "teamA" }}
               >
                 <Text style={styles.optionEmoji}>🏆</Text>
-                <Text style={optionTextStyle(tossWinner === "teamA")}>
+                <Text
+                  style={optionTextStyle(tossWinner === "teamA")}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                  allowFontScaling={false}
+                >
                   {teamA.trim() || "Team A"}
                 </Text>
               </TouchableOpacity>
@@ -506,7 +518,13 @@ export default function CreateMatchScreen() {
                 accessibilityState={{ selected: tossWinner === "teamB" }}
               >
                 <Text style={styles.optionEmoji}>🏆</Text>
-                <Text style={optionTextStyle(tossWinner === "teamB")}>
+                <Text
+                  style={optionTextStyle(tossWinner === "teamB")}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.68}
+                  allowFontScaling={false}
+                >
                   {teamB.trim() || "Team B"}
                 </Text>
               </TouchableOpacity>
@@ -516,7 +534,12 @@ export default function CreateMatchScreen() {
               Choose To <Text style={styles.requiredStar}>*</Text>
             </Text>
 
-            <View style={styles.optionRow}>
+            <View
+              style={[
+                styles.optionRow,
+                isCompactLayout && styles.optionRowCompact,
+              ]}
+            >
               <TouchableOpacity
                 accessibilityRole="button"
                 style={optionStyle(chooseTo === "bat")}
@@ -525,7 +548,13 @@ export default function CreateMatchScreen() {
                 accessibilityState={{ selected: chooseTo === "bat" }}
               >
                 <Text style={styles.optionEmoji}>🏏</Text>
-                <Text style={optionTextStyle(chooseTo === "bat")}>Bat</Text>
+                <Text
+                  style={optionTextStyle(chooseTo === "bat")}
+                  numberOfLines={1}
+                  allowFontScaling={false}
+                >
+                  Bat
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -536,7 +565,13 @@ export default function CreateMatchScreen() {
                 accessibilityState={{ selected: chooseTo === "bowl" }}
               >
                 <Text style={styles.optionEmoji}>🥎</Text>
-                <Text style={optionTextStyle(chooseTo === "bowl")}>Bowl</Text>
+                <Text
+                  style={optionTextStyle(chooseTo === "bowl")}
+                  numberOfLines={1}
+                  allowFontScaling={false}
+                >
+                  Bowl
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -638,7 +673,13 @@ export default function CreateMatchScreen() {
                 onPress={() => setPendingExit(null)}
                 accessibilityLabel="Continue editing match setup"
               >
-                <Text style={[styles.exitCancelText, { color: colors.text }]}>
+                <Text
+                  style={[styles.exitCancelText, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                  allowFontScaling={false}
+                >
                   Continue Editing
                 </Text>
               </TouchableOpacity>
@@ -649,7 +690,15 @@ export default function CreateMatchScreen() {
                 onPress={() => pendingExit && leaveScreen(pendingExit)}
                 accessibilityLabel="Discard match setup and leave"
               >
-                <Text style={styles.exitLeaveText}>Discard & Leave</Text>
+                <Text
+                  style={styles.exitLeaveText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                  allowFontScaling={false}
+                >
+                  Discard & Leave
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -758,13 +807,21 @@ const styles = StyleSheet.create({
 
   optionButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 46,
     borderWidth: 1,
     borderRadius: 13,
     paddingVertical: 9,
+    paddingHorizontal: 8,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
+  },
+  optionButtonCompact: {
+    flex: 0,
+    flexBasis: "auto",
+    width: "100%",
   },
 
   startButton: {
@@ -843,9 +900,13 @@ const styles = StyleSheet.create({
   },
 
   optionRow: {
+    width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: 10,
+  },
+  optionRowCompact: {
+    flexDirection: "column",
   },
 
   optionEmoji: {
@@ -853,8 +914,12 @@ const styles = StyleSheet.create({
     marginRight: 7,
   },
   optionText: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 14,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
 
   startButtonIcon: {
@@ -916,34 +981,48 @@ const styles = StyleSheet.create({
   exitActions: {
     width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: 10,
     marginTop: 20,
   },
   exitCancelButton: {
     flex: 1,
-    minWidth: 140,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    paddingVertical: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
   },
   exitCancelText: {
+    width: "100%",
     fontSize: 14,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   exitLeaveButton: {
     flex: 1,
-    minWidth: 140,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    paddingVertical: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#DC2626",
   },
   exitLeaveText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   requiredStar: {
     color: "#DC2626",

@@ -51,6 +51,15 @@ export type InningsSnapshot = {
   currentBowler: string;
   balls: Ball[];
   target?: number;
+  superOverRounds?: SuperOverRound[];
+};
+
+export type SuperOverRound = {
+  round: number;
+  battingFirstTeam: string;
+  firstInnings: InningsSnapshot;
+  secondInnings: InningsSnapshot;
+  result: string;
 };
 
 type BatterStat = {
@@ -220,20 +229,325 @@ const getPlayerOfMatch = (batters: BatterStat[], bowlers: BowlerStat[]) => {
     : { name: top.name, detail: `${top.runs} (${top.balls})` };
 };
 
+type OverChartPoint = {
+  over: number;
+  label: string;
+  runs: number;
+  wickets: number;
+  cumulativeRuns: number;
+  cumulativeWickets: number;
+};
+
+const getOverChartData = (innings: InningsSnapshot): OverChartPoint[] => {
+  const points: OverChartPoint[] = [];
+  let legalBalls = 0;
+  let cumulativeRuns = 0;
+  let cumulativeWickets = 0;
+  let currentOver = 0;
+  let currentRuns = 0;
+  let currentWickets = 0;
+  let hasCurrentOver = false;
+
+  const finishCurrentOver = () => {
+    if (!hasCurrentOver || currentOver <= 0) return;
+
+    points.push({
+      over: currentOver,
+      label: String(currentOver),
+      runs: currentRuns,
+      wickets: currentWickets,
+      cumulativeRuns,
+      cumulativeWickets,
+    });
+
+    currentRuns = 0;
+    currentWickets = 0;
+    hasCurrentOver = false;
+  };
+
+  innings.balls.forEach((ball) => {
+    const ballOver = Math.floor(legalBalls / 6) + 1;
+
+    if (hasCurrentOver && ballOver !== currentOver) {
+      finishCurrentOver();
+    }
+
+    if (!hasCurrentOver) {
+      currentOver = ballOver;
+      currentRuns = 0;
+      currentWickets = 0;
+      hasCurrentOver = true;
+    }
+
+    currentRuns += ball.teamRuns;
+    cumulativeRuns += ball.teamRuns;
+
+    if (ball.isWicket) {
+      currentWickets += 1;
+      cumulativeWickets += 1;
+    }
+
+    if (ball.isLegal) {
+      legalBalls += 1;
+
+      if (legalBalls % 6 === 0) {
+        finishCurrentOver();
+      }
+    }
+  });
+
+  finishCurrentOver();
+
+  return points;
+};
+
+const getChartMaximum = (value: number, minimum: number) => {
+  const safeValue = Math.max(value, minimum);
+  const step = safeValue <= 20 ? 5 : safeValue <= 50 ? 10 : 20;
+  return Math.ceil(safeValue / step) * step;
+};
+
+const shouldShowChartLabel = (index: number, total: number) => {
+  if (total <= 10) return true;
+
+  const interval = Math.ceil(total / 10);
+  return index === 0 || index === total - 1 || index % interval === 0;
+};
+
+const renderEmptyChart = (message: string) =>
+  `<div class="chart-empty">${escapeHtml(message)}</div>`;
+
+const renderRunsByOverChart = (points: OverChartPoint[]) => {
+  if (points.length === 0) {
+    return `
+      <div class="chart-card">
+        <div class="chart-title">Runs by Over</div>
+        <div class="chart-subtitle">Runs scored in each over</div>
+        ${renderEmptyChart("No over data available")}
+      </div>
+    `;
+  }
+
+  const width = 660;
+  const height = 210;
+  const paddingLeft = 42;
+  const paddingRight = 14;
+  const paddingTop = 22;
+  const paddingBottom = 34;
+  const plotWidth = width - paddingLeft - paddingRight;
+  const plotHeight = height - paddingTop - paddingBottom;
+  const baselineY = height - paddingBottom;
+  const maximumRuns = Math.max(...points.map((point) => point.runs), 1);
+  const yMaximum = getChartMaximum(maximumRuns, 6);
+  const ticks = [0, Math.ceil(yMaximum / 2), yMaximum];
+  const cellWidth = plotWidth / Math.max(points.length, 1);
+  const barWidth = Math.max(2.5, Math.min(25, cellWidth * 0.58));
+
+  const grid = ticks
+    .map((tick) => {
+      const y = baselineY - (tick / yMaximum) * plotHeight;
+
+      return `
+        <line x1="${paddingLeft}" y1="${y}" x2="${width - paddingRight}" y2="${y}" class="chart-grid-line"/>
+        <text x="${paddingLeft - 8}" y="${y + 4}" class="chart-axis-text" text-anchor="end">${tick}</text>
+      `;
+    })
+    .join("");
+
+  const bars = points
+    .map((point, index) => {
+      const x =
+        paddingLeft +
+        index * cellWidth +
+        Math.max((cellWidth - barWidth) / 2, 0);
+      const barHeight = Math.max(2, (point.runs / yMaximum) * plotHeight);
+      const y = baselineY - barHeight;
+      const wicketY = Math.max(paddingTop + 8, y - 10);
+      const showLabel = shouldShowChartLabel(index, points.length);
+      const showRuns =
+        points.length <= 20 || point.runs === maximumRuns || point.wickets > 0;
+      const runLabelY =
+        point.wickets > 0 && barHeight > 22
+          ? y + Math.min(barHeight - 6, 15)
+          : Math.max(paddingTop + 9, y - 4);
+
+      return `
+        <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" rx="${Math.min(4, barWidth / 2)}" class="chart-bar"/>
+        ${
+          showRuns
+            ? `<text x="${x + barWidth / 2}" y="${runLabelY}" class="chart-value-text" text-anchor="middle">${point.runs}</text>`
+            : ""
+        }
+        ${
+          point.wickets > 0
+            ? `<circle cx="${x + barWidth / 2}" cy="${wicketY}" r="6" class="chart-wicket"/>
+               <text x="${x + barWidth / 2}" y="${wicketY + 3}" class="chart-wicket-text" text-anchor="middle">${point.wickets > 1 ? point.wickets : "W"}</text>`
+            : ""
+        }
+        ${
+          showLabel
+            ? `<text x="${x + barWidth / 2}" y="${height - 11}" class="chart-axis-text" text-anchor="middle">${point.label}</text>`
+            : ""
+        }
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="chart-card">
+      <div class="chart-title">Runs by Over</div>
+      <div class="chart-subtitle">Runs scored in each over</div>
+      <svg class="report-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Runs by over chart">
+        ${grid}
+        <line x1="${paddingLeft}" y1="${paddingTop}" x2="${paddingLeft}" y2="${baselineY}" class="chart-axis-line"/>
+        <line x1="${paddingLeft}" y1="${baselineY}" x2="${width - paddingRight}" y2="${baselineY}" class="chart-axis-line"/>
+        ${bars}
+        <text x="${width / 2}" y="${height - 1}" class="chart-axis-title" text-anchor="middle">Over</text>
+      </svg>
+    </div>
+  `;
+};
+
+const renderScoreProgressionChart = (points: OverChartPoint[]) => {
+  if (points.length === 0) {
+    return `
+      <div class="chart-card">
+        <div class="chart-title">Score Progression</div>
+        <div class="chart-subtitle">Cumulative score after each over</div>
+        ${renderEmptyChart("No score progression available")}
+      </div>
+    `;
+  }
+
+  const width = 660;
+  const height = 210;
+  const paddingLeft = 42;
+  const paddingRight = 14;
+  const paddingTop = 22;
+  const paddingBottom = 34;
+  const plotWidth = width - paddingLeft - paddingRight;
+  const plotHeight = height - paddingTop - paddingBottom;
+  const baselineY = height - paddingBottom;
+  const maximumRuns = Math.max(
+    ...points.map((point) => point.cumulativeRuns),
+    1,
+  );
+  const yMaximum = getChartMaximum(maximumRuns, 10);
+  const ticks = [0, Math.ceil(yMaximum / 2), yMaximum];
+  const gap =
+    points.length <= 1 ? 0 : plotWidth / Math.max(points.length - 1, 1);
+  const getX = (index: number) =>
+    points.length <= 1
+      ? paddingLeft + plotWidth / 2
+      : paddingLeft + index * gap;
+
+  const grid = ticks
+    .map((tick) => {
+      const y = baselineY - (tick / yMaximum) * plotHeight;
+
+      return `
+        <line x1="${paddingLeft}" y1="${y}" x2="${width - paddingRight}" y2="${y}" class="chart-grid-line"/>
+        <text x="${paddingLeft - 8}" y="${y + 4}" class="chart-axis-text" text-anchor="end">${tick}</text>
+      `;
+    })
+    .join("");
+
+  const polyline = points
+    .map((point, index) => {
+      const x = getX(index);
+      const y = baselineY - (point.cumulativeRuns / yMaximum) * plotHeight;
+      return `${x},${y}`;
+    })
+    .join(" ");
+
+  const pointMarkup = points
+    .map((point, index) => {
+      const x = getX(index);
+      const y = baselineY - (point.cumulativeRuns / yMaximum) * plotHeight;
+      const showLabel = shouldShowChartLabel(index, points.length);
+      const showScore =
+        points.length <= 14 || index === points.length - 1 || point.wickets > 0;
+      const scoreY = Math.max(paddingTop + 9, y - 8);
+
+      return `
+        <circle cx="${x}" cy="${y}" r="4" class="chart-point"/>
+        ${
+          showScore
+            ? `<text x="${x}" y="${scoreY}" class="chart-value-text" text-anchor="middle">${point.cumulativeRuns}</text>`
+            : ""
+        }
+        ${
+          point.wickets > 0
+            ? `<circle cx="${x}" cy="${Math.min(baselineY - 7, y + 14)}" r="6" class="chart-wicket"/>
+               <text x="${x}" y="${Math.min(baselineY - 4, y + 17)}" class="chart-wicket-text" text-anchor="middle">${point.wickets > 1 ? point.wickets : "W"}</text>`
+            : ""
+        }
+        ${
+          showLabel
+            ? `<text x="${x}" y="${height - 11}" class="chart-axis-text" text-anchor="middle">${point.label}</text>`
+            : ""
+        }
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="chart-card">
+      <div class="chart-title">Score Progression</div>
+      <div class="chart-subtitle">Cumulative score after each over</div>
+      <svg class="report-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Score progression chart">
+        ${grid}
+        <line x1="${paddingLeft}" y1="${paddingTop}" x2="${paddingLeft}" y2="${baselineY}" class="chart-axis-line"/>
+        <line x1="${paddingLeft}" y1="${baselineY}" x2="${width - paddingRight}" y2="${baselineY}" class="chart-axis-line"/>
+        <polyline points="${polyline}" class="chart-line"/>
+        ${pointMarkup}
+        <text x="${width / 2}" y="${height - 1}" class="chart-axis-title" text-anchor="middle">Over</text>
+      </svg>
+    </div>
+  `;
+};
+
+const renderInningsCharts = (innings: InningsSnapshot) => {
+  const points = getOverChartData(innings);
+
+  return `
+    <div class="charts-heading">
+      <div>
+        <h3>📊 Innings Graphs</h3>
+        <p>Over-by-over scoring and cumulative match progression</p>
+      </div>
+      <div class="chart-legend">
+        <span><i class="legend-runs"></i> Runs</span>
+        <span><i class="legend-wickets"></i> Wickets</span>
+      </div>
+    </div>
+    <div class="charts-grid">
+      ${renderRunsByOverChart(points)}
+      ${renderScoreProgressionChart(points)}
+    </div>
+  `;
+};
+
 export function buildPdfReportHtml({
   matchName,
   resultMessage,
   firstInnings,
   secondInnings,
+  superOverRounds,
 }: {
   matchName: string;
   resultMessage: string;
   firstInnings: InningsSnapshot | null;
   secondInnings: InningsSnapshot | null;
+  superOverRounds?: SuperOverRound[];
 }) {
   const innings = [firstInnings, secondInnings].filter(
     Boolean,
   ) as InningsSnapshot[];
+  const resolvedSuperOverRounds =
+    superOverRounds && superOverRounds.length > 0
+      ? superOverRounds
+      : secondInnings?.superOverRounds || [];
   const firstBatters = firstInnings ? getBattingStats(firstInnings) : [];
   const secondBatters = secondInnings ? getBattingStats(secondInnings) : [];
   const firstBowlers = firstInnings ? getBowlingStats(firstInnings) : [];
@@ -298,6 +612,7 @@ export function buildPdfReportHtml({
     batters: BatterStat[],
     bowlers: BowlerStat[],
     title: string,
+    includeCharts = true,
   ) => {
     const fallOfWickets = getFallOfWickets(item);
     const partnerships = getPartnershipsForInnings(item);
@@ -320,6 +635,11 @@ export function buildPdfReportHtml({
             <div class="mini-card"><span>🤾 Bowling Team</span><strong>${escapeHtml(item.bowlingTeam)}</strong></div>
           </div>
         </div>
+        ${
+          includeCharts
+            ? `<div class="report-block charts-block">${renderInningsCharts(item)}</div>`
+            : ""
+        }
         <div class="report-block batting-block">${batterTable(batters)}</div>
         <div class="report-block bowling-block">${bowlerTable(bowlers)}</div>
         <div class="report-block extras-block">${extrasTable(item)}</div>
@@ -328,6 +648,50 @@ export function buildPdfReportHtml({
       </section>
     `;
   };
+
+  const superOverPages = resolvedSuperOverRounds
+    .map((round) => {
+      const firstSuperBatters = getBattingStats(round.firstInnings);
+      const firstSuperBowlers = getBowlingStats(round.firstInnings);
+      const secondSuperBatters = getBattingStats(round.secondInnings);
+      const secondSuperBowlers = getBowlingStats(round.secondInnings);
+
+      return `
+        <section class="super-over-summary">
+          <div class="super-over-heading">⚡ Super Over · Round ${round.round}</div>
+          <div class="super-over-result">${escapeHtml(round.result)}</div>
+          <div class="super-over-score-row">
+            <div class="super-over-score-card">
+              <span>1st Innings</span>
+              <strong>${escapeHtml(round.firstInnings.battingTeam)}</strong>
+              <b>${round.firstInnings.totalRuns}/${round.firstInnings.totalWicketsDown}</b>
+              <small>${round.firstInnings.oversDisplay} overs</small>
+            </div>
+            <div class="super-over-score-card">
+              <span>Chase</span>
+              <strong>${escapeHtml(round.secondInnings.battingTeam)}</strong>
+              <b>${round.secondInnings.totalRuns}/${round.secondInnings.totalWicketsDown}</b>
+              <small>${round.secondInnings.oversDisplay} overs</small>
+            </div>
+          </div>
+        </section>
+        ${inningsPages(
+          round.firstInnings,
+          firstSuperBatters,
+          firstSuperBowlers,
+          `Super Over ${round.round} · 1st Innings`,
+          false,
+        )}
+        ${inningsPages(
+          round.secondInnings,
+          secondSuperBatters,
+          secondSuperBowlers,
+          `Super Over ${round.round} · Chase`,
+          false,
+        )}
+      `;
+    })
+    .join("");
 
   const css = `
 @page { size: A4; margin: 12mm 11mm 15mm; }
@@ -839,6 +1203,213 @@ color: #0F172A;
 tbody tr:nth-child(even) td { background: #F8FAFC; }
 tbody tr:last-child td { border-bottom: 0; }
 td strong { color: #14532D; font-weight: 900; }
+
+.charts-block {
+margin-top: 14px;
+break-inside: avoid;
+page-break-inside: avoid;
+}
+.charts-heading {
+display: flex;
+align-items: flex-end;
+justify-content: space-between;
+gap: 12px;
+margin-bottom: 8px;
+}
+.charts-heading h3 {
+margin-bottom: 2px;
+}
+.charts-heading p {
+margin: 0;
+color: #64748B;
+font-size: 9px;
+font-weight: 700;
+}
+.chart-legend {
+display: flex;
+align-items: center;
+gap: 10px;
+color: #475569;
+font-size: 8px;
+font-weight: 900;
+white-space: nowrap;
+}
+.chart-legend span {
+display: inline-flex;
+align-items: center;
+gap: 4px;
+}
+.chart-legend i {
+display: inline-block;
+width: 8px;
+height: 8px;
+border-radius: 3px;
+}
+.legend-runs { background: #22C55E; }
+.legend-wickets { background: #DC2626; border-radius: 999px !important; }
+.charts-grid {
+display: grid;
+grid-template-columns: repeat(2, minmax(0, 1fr));
+gap: 10px;
+}
+.chart-card {
+min-width: 0;
+border: 1px solid #DDE7E2;
+border-radius: 16px;
+padding: 10px 10px 7px;
+background: linear-gradient(180deg, #FFFFFF, #F8FAFC);
+box-shadow: 0 7px 16px rgba(15, 23, 42, 0.05);
+overflow: hidden;
+}
+.chart-title {
+color: #14532D;
+font-size: 12px;
+font-weight: 900;
+}
+.chart-subtitle {
+color: #64748B;
+font-size: 8px;
+font-weight: 700;
+margin-top: 2px;
+}
+.report-chart {
+display: block;
+width: 100%;
+height: 168px;
+margin-top: 5px;
+overflow: visible;
+}
+.chart-grid-line {
+stroke: #E2E8F0;
+stroke-width: 1;
+}
+.chart-axis-line {
+stroke: #94A3B8;
+stroke-width: 1;
+}
+.chart-axis-text {
+fill: #64748B;
+font-size: 9px;
+font-weight: 700;
+font-family: Arial, Helvetica, sans-serif;
+}
+.chart-axis-title {
+fill: #475569;
+font-size: 9px;
+font-weight: 900;
+font-family: Arial, Helvetica, sans-serif;
+}
+.chart-value-text {
+fill: #334155;
+font-size: 8px;
+font-weight: 900;
+font-family: Arial, Helvetica, sans-serif;
+}
+.chart-bar {
+fill: #22C55E;
+}
+.chart-line {
+fill: none;
+stroke: #16A34A;
+stroke-width: 4;
+stroke-linecap: round;
+stroke-linejoin: round;
+}
+.chart-point {
+fill: #16A34A;
+stroke: #FFFFFF;
+stroke-width: 2;
+}
+.chart-wicket {
+fill: #DC2626;
+}
+.chart-wicket-text {
+fill: #FFFFFF;
+font-size: 7px;
+font-weight: 900;
+font-family: Arial, Helvetica, sans-serif;
+}
+.chart-empty {
+height: 168px;
+display: flex;
+align-items: center;
+justify-content: center;
+color: #64748B;
+font-size: 10px;
+font-weight: 800;
+text-align: center;
+margin-top: 5px;
+border-radius: 12px;
+background: #F8FAFC;
+border: 1px dashed #CBD5E1;
+}
+
+.super-over-summary {
+position: relative;
+z-index: 1;
+page-break-before: always;
+break-before: page;
+min-height: 245mm;
+padding: 12mm 8mm;
+background: linear-gradient(180deg, #F5F3FF, #FFFFFF);
+}
+.super-over-heading {
+font-size: 24px;
+font-weight: 900;
+text-align: center;
+color: #5B21B6;
+letter-spacing: 1px;
+margin-top: 16mm;
+}
+.super-over-result {
+font-size: 15px;
+font-weight: 900;
+text-align: center;
+color: #14532D;
+margin-top: 8px;
+}
+.super-over-score-row {
+display: flex;
+gap: 14px;
+margin-top: 22mm;
+}
+.super-over-score-card {
+flex: 1;
+border: 1px solid #C4B5FD;
+border-radius: 18px;
+padding: 18px;
+text-align: center;
+background: #FFFFFF;
+box-shadow: 0 8px 20px rgba(91,33,182,0.10);
+}
+.super-over-score-card span {
+display: block;
+font-size: 10px;
+font-weight: 900;
+text-transform: uppercase;
+color: #7C3AED;
+}
+.super-over-score-card strong {
+display: block;
+font-size: 17px;
+font-weight: 900;
+color: #0F172A;
+margin-top: 8px;
+}
+.super-over-score-card b {
+display: block;
+font-size: 32px;
+font-weight: 900;
+color: #16A34A;
+margin-top: 12px;
+}
+.super-over-score-card small {
+display: block;
+font-size: 10px;
+font-weight: 800;
+color: #64748B;
+margin-top: 5px;
+}
 .footer {
 display: none;
 position: static;
@@ -851,5 +1422,5 @@ z-index: 2;
 .cover .footer { color: #64748B; }
   `;
 
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"/><style>${css}</style></head><body><div class="print-footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div><section class="page cover"><div class="cover-top"><div class="cover-title-center"><div class="brand">Cric<span>Score</span></div><div class="brand-subtitle">Cricket Scorecard App</div><div class="cover-title-line"></div><div class="main-cover-heading">${isFullMatch ? "Match Report" : "Innings Report"}</div><div class="title-ornament">◆ ◆ ◆</div></div></div><div class="cover-report-card"><div class="match-name">${escapeHtml(matchName)}</div><div class="cover-score-row"><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamA)}</div><div class="cover-score">${firstScoreText}</div><div class="cover-overs">(${firstOversText} Overs)</div></div><div class="cover-vs">VS</div><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamB)}</div><div class="cover-score">${secondScoreText}</div><div class="cover-overs">${secondInnings ? `(${secondOversText} Overs)` : "2nd innings pending"}</div></div></div><div class="result-box"><div class="label">${isFullMatch ? "Result" : "Status"}</div><div class="result">${escapeHtml(reportResult)}</div></div><div class="cover-grid"><div class="summary-card"><div class="summary-icon">🏆</div><div><span>Player of the Match</span><strong>${isFullMatch ? escapeHtml(playerOfMatch?.name || "-") : "After match"}</strong></div></div><div class="summary-card"><div class="summary-icon">🏏</div><div><span>Top Batter</span><strong>${allBatters[0] ? `${escapeHtml(allBatters[0].name)} — ${allBatters[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤾</div><div><span>Top Bowler</span><strong>${allBowlers[0] ? `${escapeHtml(allBowlers[0].name)} — ${allBowlers[0].wickets}/${allBowlers[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤝</div><div><span>Best Partnership</span><strong>${highestPartnership ? `${escapeHtml(highestPartnership.pair)} — ${highestPartnership.runs}` : "-"}</strong></div></div></div></div><div class="footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div></section>${firstInnings ? inningsPages(firstInnings, firstBatters, firstBowlers, "1st Innings") : ""}${secondInnings ? inningsPages(secondInnings, secondBatters, secondBowlers, "2nd Innings") : ""}</body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"/><style>${css}</style></head><body><div class="print-footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div><section class="page cover"><div class="cover-top"><div class="cover-title-center"><div class="brand">Cric<span>Score</span></div><div class="brand-subtitle">Cricket Scorecard App</div><div class="cover-title-line"></div><div class="main-cover-heading">${isFullMatch ? "Match Report" : "Innings Report"}</div><div class="title-ornament">◆ ◆ ◆</div></div></div><div class="cover-report-card"><div class="match-name">${escapeHtml(matchName)}</div><div class="cover-score-row"><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamA)}</div><div class="cover-score">${firstScoreText}</div><div class="cover-overs">(${firstOversText} Overs)</div></div><div class="cover-vs">VS</div><div class="cover-team-box"><div class="team-icon">🛡️</div><div class="cover-team-name">${escapeHtml(teamB)}</div><div class="cover-score">${secondScoreText}</div><div class="cover-overs">${secondInnings ? `(${secondOversText} Overs)` : "2nd innings pending"}</div></div></div><div class="result-box"><div class="label">${isFullMatch ? "Result" : "Status"}</div><div class="result">${escapeHtml(reportResult)}</div></div><div class="cover-grid"><div class="summary-card"><div class="summary-icon">🏆</div><div><span>Player of the Match</span><strong>${isFullMatch ? escapeHtml(playerOfMatch?.name || "-") : "After match"}</strong></div></div><div class="summary-card"><div class="summary-icon">🏏</div><div><span>Top Batter</span><strong>${allBatters[0] ? `${escapeHtml(allBatters[0].name)} — ${allBatters[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤾</div><div><span>Top Bowler</span><strong>${allBowlers[0] ? `${escapeHtml(allBowlers[0].name)} — ${allBowlers[0].wickets}/${allBowlers[0].runs}` : "-"}</strong></div></div><div class="summary-card"><div class="summary-icon">🤝</div><div><span>Best Partnership</span><strong>${highestPartnership ? `${escapeHtml(highestPartnership.pair)} — ${highestPartnership.runs}` : "-"}</strong></div></div></div></div><div class="footer">CricScore © ${new Date().getFullYear()} · Usama Apps Studio</div></section>${firstInnings ? inningsPages(firstInnings, firstBatters, firstBowlers, "1st Innings") : ""}${secondInnings ? inningsPages(secondInnings, secondBatters, secondBowlers, "2nd Innings") : ""}${superOverPages}</body></html>`;
 }

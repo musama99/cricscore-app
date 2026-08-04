@@ -304,11 +304,17 @@ export default function MatchHistoryScreen() {
           ]}
         >
           <View style={styles.scoreLeft}>
-            <Text style={[styles.scoreLabel, { color: colors.muted }]}>Current Score</Text>
+            <Text style={[styles.scoreLabel, { color: colors.muted }]}>
+              Current Score
+            </Text>
             {!!match.scoreText ? (
-              <Text style={styles.scoreText} numberOfLines={1}>{match.scoreText}</Text>
+              <Text style={styles.scoreText} numberOfLines={1}>
+                {match.scoreText}
+              </Text>
             ) : (
-              <Text style={[styles.noScoreText, { color: colors.muted }]}>Score unavailable</Text>
+              <Text style={[styles.noScoreText, { color: colors.muted }]}>
+                Score unavailable
+              </Text>
             )}
           </View>
         </View>
@@ -324,7 +330,10 @@ export default function MatchHistoryScreen() {
             ]}
           >
             <Text
-              style={[styles.resultText, { color: isDark ? "#BBF7D0" : "#166534" }]}
+              style={[
+                styles.resultText,
+                { color: isDark ? "#BBF7D0" : "#166534" },
+              ]}
               numberOfLines={2}
             >
               🏆 {match.result}
@@ -332,21 +341,26 @@ export default function MatchHistoryScreen() {
           </View>
         )}
 
-        <Text style={[styles.dateText, { color: colors.muted }]}>🕒 Updated {getFormattedDate(match.updatedAt)}</Text>
+        <Text style={[styles.dateText, { color: colors.muted }]}>
+          🕒 Updated {getFormattedDate(match.updatedAt)}
+        </Text>
 
         <View style={styles.actionRow}>
           <TouchableOpacity
             style={[styles.primaryButton, { backgroundColor: colors.primary }]}
             onPress={() => openMatch(match)}
-            accessibilityLabel={getPrimaryActionLabel(match.status).replace(/^. /, "")}
-          
-  accessibilityRole="button"
->
+            accessibilityLabel={getPrimaryActionLabel(match.status).replace(
+              /^. /,
+              "",
+            )}
+            accessibilityRole="button"
+          >
             <Text
               style={styles.primaryButtonText}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.78}
+              minimumFontScale={0.68}
+              allowFontScaling={false}
             >
               {getPrimaryActionLabel(match.status)}
             </Text>
@@ -362,14 +376,17 @@ export default function MatchHistoryScreen() {
             ]}
             onPress={() => openScorecard(match)}
             accessibilityLabel={`Open ${match.matchName} scorecard`}
-          
-  accessibilityRole="button"
->
+            accessibilityRole="button"
+          >
             <Text
-              style={[styles.scorecardButtonText, { color: colors.primaryLight }]}
+              style={[
+                styles.scorecardButtonText,
+                { color: colors.primaryLight },
+              ]}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.78}
+              minimumFontScale={0.68}
+              allowFontScaling={false}
             >
               📊 Scorecard
             </Text>
@@ -381,10 +398,11 @@ export default function MatchHistoryScreen() {
             disabled={isDeleting}
             accessibilityLabel={`Delete ${match.matchName}`}
             hitSlop={10}
-          
-  accessibilityRole="button"
->
-            <Text style={styles.deleteButtonText}>{isDeleting ? "…" : "🗑️"}</Text>
+            accessibilityRole="button"
+          >
+            <Text style={styles.deleteButtonText}>
+              {isDeleting ? "…" : "🗑️"}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -394,25 +412,52 @@ export default function MatchHistoryScreen() {
   const listHeader = (
     <>
       <View style={styles.statsRow}>
-        <View style={[styles.statChip, { backgroundColor: colors.screen, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.statChip,
+            { backgroundColor: colors.screen, borderColor: colors.border },
+          ]}
+        >
           <Text style={styles.statEmoji}>🏏</Text>
           <View style={styles.statTextWrap}>
-            <Text style={[styles.statValue, { color: colors.text }]}>{matches.length}</Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>Matches</Text>
+            <Text style={[styles.statValue, { color: colors.text }]}>
+              {matches.length}
+            </Text>
+            <Text style={[styles.statLabel, { color: colors.muted }]}>
+              Matches
+            </Text>
           </View>
         </View>
-        <View style={[styles.statChip, { backgroundColor: colors.screen, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.statChip,
+            { backgroundColor: colors.screen, borderColor: colors.border },
+          ]}
+        >
           <Text style={styles.statEmoji}>✅</Text>
           <View style={styles.statTextWrap}>
-            <Text style={[styles.statValue, { color: colors.text }]}>{completedCount}</Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>Done</Text>
+            <Text style={[styles.statValue, { color: colors.text }]}>
+              {completedCount}
+            </Text>
+            <Text style={[styles.statLabel, { color: colors.muted }]}>
+              Done
+            </Text>
           </View>
         </View>
-        <View style={[styles.statChip, { backgroundColor: colors.screen, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.statChip,
+            { backgroundColor: colors.screen, borderColor: colors.border },
+          ]}
+        >
           <Text style={styles.statEmoji}>🔵</Text>
           <View style={styles.statTextWrap}>
-            <Text style={[styles.statValue, { color: colors.text }]}>{liveCount + inningsBreakCount}</Text>
-            <Text style={[styles.statLabel, { color: colors.muted }]}>Active</Text>
+            <Text style={[styles.statValue, { color: colors.text }]}>
+              {liveCount + inningsBreakCount}
+            </Text>
+            <Text style={[styles.statLabel, { color: colors.muted }]}>
+              Active
+            </Text>
           </View>
         </View>
       </View>
@@ -438,24 +483,37 @@ export default function MatchHistoryScreen() {
         />
         {!!searchText && (
           <TouchableOpacity
-            style={[styles.clearSearchButton, { backgroundColor: isDark ? "#1E293B" : "#F1F5F9" }]}
+            style={[
+              styles.clearSearchButton,
+              { backgroundColor: isDark ? "#1E293B" : "#F1F5F9" },
+            ]}
             onPress={() => setSearchText("")}
             accessibilityLabel="Clear search"
             hitSlop={10}
-          
-  accessibilityRole="button"
->
-            <Text style={[styles.clearSearchText, { color: colors.muted }]}>✕</Text>
+            accessibilityRole="button"
+          >
+            <Text style={[styles.clearSearchText, { color: colors.muted }]}>
+              ✕
+            </Text>
           </TouchableOpacity>
         )}
       </View>
 
       {!!loadError && (
-        <View style={[styles.errorCard, { backgroundColor: colors.screen, borderColor: colors.danger }]}>
-          <Text style={[styles.errorText, { color: colors.danger }]}>{loadError}</Text>
-          <TouchableOpacity style={[styles.retryButton, { backgroundColor: colors.primary }]} onPress={() => void loadMatches()}
-  accessibilityRole="button"
->
+        <View
+          style={[
+            styles.errorCard,
+            { backgroundColor: colors.screen, borderColor: colors.danger },
+          ]}
+        >
+          <Text style={[styles.errorText, { color: colors.danger }]}>
+            {loadError}
+          </Text>
+          <TouchableOpacity
+            style={[styles.retryButton, { backgroundColor: colors.primary }]}
+            onPress={() => void loadMatches()}
+            accessibilityRole="button"
+          >
             <Text style={styles.retryButtonText}>Retry</Text>
           </TouchableOpacity>
         </View>
@@ -466,19 +524,39 @@ export default function MatchHistoryScreen() {
   const emptyState = isLoading ? (
     <View style={styles.loadingState}>
       <ActivityIndicator size="large" color={colors.primary} />
-      <Text style={[styles.emptyText, { color: colors.muted }]}>Loading match history...</Text>
+      <Text style={[styles.emptyText, { color: colors.muted }]}>
+        Loading match history...
+      </Text>
     </View>
   ) : matches.length === 0 ? (
-    <View style={[styles.emptyCard, { backgroundColor: colors.screen, borderColor: colors.border }]}>
+    <View
+      style={[
+        styles.emptyCard,
+        { backgroundColor: colors.screen, borderColor: colors.border },
+      ]}
+    >
       <Text style={styles.emptyIcon}>🏏</Text>
-      <Text style={[styles.emptyTitle, { color: colors.text }]}>No matches yet</Text>
-      <Text style={[styles.emptyText, { color: colors.muted }]}>Start your first match and it will appear here.</Text>
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>
+        No matches yet
+      </Text>
+      <Text style={[styles.emptyText, { color: colors.muted }]}>
+        Start your first match and it will appear here.
+      </Text>
     </View>
   ) : filteredMatches.length === 0 ? (
-    <View style={[styles.emptyCard, { backgroundColor: colors.screen, borderColor: colors.border }]}>
+    <View
+      style={[
+        styles.emptyCard,
+        { backgroundColor: colors.screen, borderColor: colors.border },
+      ]}
+    >
       <Text style={styles.emptyIcon}>🔎</Text>
-      <Text style={[styles.emptyTitle, { color: colors.text }]}>No matches found</Text>
-      <Text style={[styles.emptyText, { color: colors.muted }]}>Try searching another match or team name.</Text>
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>
+        No matches found
+      </Text>
+      <Text style={[styles.emptyText, { color: colors.muted }]}>
+        Try searching another match or team name.
+      </Text>
     </View>
   ) : null;
 
@@ -503,9 +581,8 @@ export default function MatchHistoryScreen() {
           onPress={() => router.back()}
           accessibilityLabel="Go back"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.headerBtnText, { color: colors.text }]}>‹</Text>
         </TouchableOpacity>
 
@@ -526,9 +603,8 @@ export default function MatchHistoryScreen() {
           onPress={() => router.replace("/home")}
           accessibilityLabel="Go home"
           hitSlop={10}
-        
-  accessibilityRole="button"
->
+          accessibilityRole="button"
+        >
           <Text style={[styles.homeText, { color: colors.text }]}>⌂</Text>
         </TouchableOpacity>
       </View>
@@ -597,9 +673,8 @@ export default function MatchHistoryScreen() {
                 ]}
                 onPress={closeDeleteConfirm}
                 disabled={deletingMatchId !== null}
-              
-  accessibilityRole="button"
->
+                accessibilityRole="button"
+              >
                 <Text
                   style={[styles.modalCancelButtonText, { color: colors.text }]}
                 >
@@ -614,9 +689,8 @@ export default function MatchHistoryScreen() {
                 ]}
                 onPress={confirmDeleteMatch}
                 disabled={deletingMatchId !== null}
-              
-  accessibilityRole="button"
->
+                accessibilityRole="button"
+              >
                 <Text style={styles.modalDeleteButtonText}>
                   {deletingMatchId !== null ? "Deleting..." : "Delete"}
                 </Text>
@@ -867,50 +941,57 @@ const styles = StyleSheet.create({
     marginTop: 9,
   },
   actionRow: {
+    width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: 8,
     marginTop: 12,
   },
   primaryButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 13,
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    alignItems: "flex-start",
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    alignItems: "center",
     justifyContent: "center",
   },
   primaryButtonText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "900",
-    textAlign: "left",
-    width: "100%",
+    textAlign: "center",
     includeFontPadding: false,
   },
   scorecardButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 13,
-    paddingVertical: 11,
-    paddingHorizontal: 10,
-    alignItems: "flex-start",
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
   },
   scorecardButtonText: {
+    width: "100%",
     fontSize: 12,
     fontWeight: "900",
-    textAlign: "left",
-    width: "100%",
+    textAlign: "center",
     includeFontPadding: false,
   },
   deleteButton: {
-    width: 44,
+    width: 48,
+    minWidth: 48,
+    minHeight: 48,
     borderRadius: 13,
-    paddingVertical: 11,
     alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#7F1D1D",
   },
   deleteButtonText: {

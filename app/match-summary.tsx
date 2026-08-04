@@ -21,6 +21,11 @@ import {
 } from "react-native-safe-area-context";
 import ViewShot from "react-native-view-shot";
 
+import {
+  getHighQualityCaptureSize,
+  isValidImageExportLayout,
+  type ImageExportLayout,
+} from "@/utils/image-export";
 import { useAppTheme } from "@/utils/theme-context";
 
 type DeliveryType =
@@ -73,6 +78,15 @@ type InningsSnapshot = {
   currentBowler: string;
   balls: Ball[];
   target?: number;
+  superOverRounds?: SuperOverRound[];
+};
+
+type SuperOverRound = {
+  round: number;
+  battingFirstTeam: string;
+  firstInnings: InningsSnapshot;
+  secondInnings: InningsSnapshot;
+  result: string;
 };
 
 type BatterStat = {
@@ -102,10 +116,36 @@ type PartnershipStat = {
 const parseSnapshot = (value: unknown): InningsSnapshot | null => {
   try {
     if (!value) return null;
-    const parsed = JSON.parse(String(value));
-    return parsed && Array.isArray(parsed.balls) ? parsed : null;
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return parsed &&
+      typeof parsed === "object" &&
+      Array.isArray((parsed as InningsSnapshot).balls)
+      ? (parsed as InningsSnapshot)
+      : null;
   } catch {
     return null;
+  }
+};
+
+const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
+  try {
+    if (!value) return [];
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item): item is SuperOverRound =>
+            Boolean(
+              item &&
+                typeof item === "object" &&
+                parseSnapshot(item.firstInnings) &&
+                parseSnapshot(item.secondInnings),
+            ),
+        )
+      : [];
+  } catch {
+    return [];
   }
 };
 
@@ -269,6 +309,10 @@ export default function MatchSummaryScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
   const viewShotRef = useRef<any>(null);
+  const summaryExportLayoutRef = useRef<ImageExportLayout>({
+    width: 0,
+    height: 0,
+  });
 
   const [noticeVisible, setNoticeVisible] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState("");
@@ -290,6 +334,14 @@ export default function MatchSummaryScreen() {
     () => parseSnapshot(params.secondInningsData),
     [params.secondInningsData],
   );
+
+  const superOverRounds = useMemo(() => {
+    const explicitRounds = parseSuperOverRounds(params.superOverRounds);
+
+    return explicitRounds.length > 0
+      ? explicitRounds
+      : parseSuperOverRounds(secondInnings?.superOverRounds);
+  }, [params.superOverRounds, secondInnings?.superOverRounds]);
 
   const innings = useMemo(
     () => [firstInnings, secondInnings].filter(Boolean) as InningsSnapshot[],
@@ -368,7 +420,27 @@ export default function MatchSummaryScreen() {
       throw new Error("Summary view is not ready yet.");
     }
 
-    return viewShotRef.current.capture();
+    const exportLayout = summaryExportLayoutRef.current;
+    const captureSize = isValidImageExportLayout(exportLayout)
+      ? getHighQualityCaptureSize(
+          exportLayout,
+          1440,
+          16000,
+          20_000_000,
+        )
+      : null;
+
+    return viewShotRef.current.capture({
+      format: "png",
+      quality: 1,
+      result: "tmpfile",
+      ...(captureSize
+        ? {
+            width: captureSize.width,
+            height: captureSize.height,
+          }
+        : {}),
+    });
   };
 
   const shareSummaryImage = async () => {
@@ -489,6 +561,7 @@ export default function MatchSummaryScreen() {
         resultMessage,
         firstInnings,
         secondInnings,
+        superOverRounds,
       });
       const result = await Print.printToFileAsync({ html });
       generatedUri = result.uri;
@@ -526,7 +599,11 @@ export default function MatchSummaryScreen() {
         matchName,
         matchResultMessage: resultMessage,
         firstInningsData: JSON.stringify(firstInnings),
-        secondInningsData: JSON.stringify(secondInnings),
+        secondInningsData: JSON.stringify({
+          ...secondInnings,
+          superOverRounds,
+        }),
+        superOverRounds: JSON.stringify(superOverRounds),
       },
     });
   };
@@ -556,6 +633,16 @@ export default function MatchSummaryScreen() {
         innings: secondInnings ? "2" : "1",
         target: scorecardInnings.target ? String(scorecardInnings.target) : "",
         firstInningsData: firstInnings ? JSON.stringify(firstInnings) : "",
+        secondInningsData: secondInnings
+          ? JSON.stringify({ ...secondInnings, superOverRounds })
+          : "",
+        originalFirstInningsData: firstInnings
+          ? JSON.stringify(firstInnings)
+          : "",
+        originalSecondInningsData: secondInnings
+          ? JSON.stringify({ ...secondInnings, superOverRounds })
+          : "",
+        superOverRounds: JSON.stringify(superOverRounds),
         isMatchOver: "true",
         matchResultMessage: resultMessage,
       },
@@ -626,6 +713,9 @@ export default function MatchSummaryScreen() {
           ref={viewShotRef}
           options={{ format: "png", quality: 1, result: "tmpfile" }}
           style={[styles.captureWrap, { backgroundColor: colors.background }]}
+          onLayout={(event) => {
+            summaryExportLayoutRef.current = event.nativeEvent.layout;
+          }}
         >
           <View
             style={[
@@ -680,6 +770,75 @@ export default function MatchSummaryScreen() {
               isDark={isDark}
             />
           )}
+
+          {superOverRounds.length > 0 ? (
+            <View
+              style={[
+                styles.superOverSection,
+                {
+                  backgroundColor: isDark ? "#1E1B4B" : "#F5F3FF",
+                  borderColor: isDark ? "#7C3AED" : "#C4B5FD",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.superOverSectionTitle,
+                  { color: isDark ? "#DDD6FE" : "#5B21B6" },
+                ]}
+              >
+                ⚡ SUPER OVER
+              </Text>
+
+              {superOverRounds.map((round) => {
+                const firstSuperBatters = getBattingStats(round.firstInnings);
+                const firstSuperBowlers = getBowlingStats(round.firstInnings);
+                const secondSuperBatters = getBattingStats(round.secondInnings);
+                const secondSuperBowlers = getBowlingStats(round.secondInnings);
+
+                return (
+                  <View key={`super-over-${round.round}`}>
+                    <View style={styles.superOverRoundHeader}>
+                      <Text
+                        style={[
+                          styles.superOverRoundTitle,
+                          { color: colors.text },
+                        ]}
+                      >
+                        Round {round.round}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.superOverRoundResult,
+                          { color: colors.primaryLight },
+                        ]}
+                        numberOfLines={2}
+                      >
+                        {round.result}
+                      </Text>
+                    </View>
+
+                    <InningsSummaryCard
+                      title={`Super Over ${round.round} · 1st Innings`}
+                      innings={round.firstInnings}
+                      batters={firstSuperBatters.slice(0, 3)}
+                      bowlers={firstSuperBowlers.slice(0, 3)}
+                      colors={colors}
+                      isDark={isDark}
+                    />
+                    <InningsSummaryCard
+                      title={`Super Over ${round.round} · Chase`}
+                      innings={round.secondInnings}
+                      batters={secondSuperBatters.slice(0, 3)}
+                      bowlers={secondSuperBowlers.slice(0, 3)}
+                      colors={colors}
+                      isDark={isDark}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
 
           <View
             style={[
@@ -776,6 +935,8 @@ export default function MatchSummaryScreen() {
             <Text
               style={styles.thirdButtonText}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
               allowFontScaling={false}
             >
               📤 Share
@@ -797,6 +958,8 @@ export default function MatchSummaryScreen() {
             <Text
               style={styles.thirdButtonText}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
               allowFontScaling={false}
             >
               💾 Save
@@ -818,6 +981,8 @@ export default function MatchSummaryScreen() {
             <Text
               style={styles.thirdButtonText}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
               allowFontScaling={false}
             >
               📄 PDF
@@ -852,6 +1017,8 @@ export default function MatchSummaryScreen() {
             <Text
               style={styles.primaryButtonText}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
               allowFontScaling={false}
             >
               📊 Scorecard
@@ -867,6 +1034,8 @@ export default function MatchSummaryScreen() {
             <Text
               style={styles.primaryButtonText}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
               allowFontScaling={false}
             >
               🏠 Home
@@ -957,12 +1126,14 @@ export default function MatchSummaryScreen() {
 }
 
 function InningsSummaryCard({
+  title,
   innings,
   batters,
   bowlers,
   colors,
   isDark,
 }: {
+  title?: string;
   innings: InningsSnapshot;
   batters: BatterStat[];
   bowlers: BowlerStat[];
@@ -977,9 +1148,16 @@ function InningsSummaryCard({
       ]}
     >
       <View style={[styles.inningsHeader, { backgroundColor: colors.primary }]}>
-        <Text style={styles.inningsTitle} numberOfLines={1}>
-          {innings.battingTeam}
-        </Text>
+        <View style={styles.inningsHeadingWrap}>
+          {title ? (
+            <Text style={styles.inningsKicker} numberOfLines={1}>
+              {title}
+            </Text>
+          ) : null}
+          <Text style={styles.inningsTitle} numberOfLines={1}>
+            {innings.battingTeam}
+          </Text>
+        </View>
         <View style={styles.inningsScoreWrap}>
           <Text style={styles.inningsOvers}>Overs {innings.oversDisplay}</Text>
           <Text style={styles.inningsScore}>
@@ -1208,6 +1386,45 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  inningsHeadingWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  inningsKicker: {
+    color: "#DCFCE7",
+    fontSize: 9,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  superOverSection: {
+    width: "100%",
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 12,
+    marginTop: 14,
+  },
+  superOverSectionTitle: {
+    fontSize: 16,
+    fontWeight: "900",
+    textAlign: "center",
+    letterSpacing: 0.8,
+  },
+  superOverRoundHeader: {
+    marginTop: 12,
+    alignItems: "center",
+  },
+  superOverRoundTitle: {
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  superOverRoundResult: {
+    fontSize: 11,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: 3,
+  },
   inningsTitle: {
     color: "#FFFFFF",
     fontSize: 20,
@@ -1348,41 +1565,50 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
   },
   exportActionsRow: {
+    width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
+    alignItems: "stretch",
+    gap: 8,
     marginTop: 16,
   },
   thirdButton: {
     flex: 1,
-    minWidth: 100,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    paddingVertical: 14,
+    paddingVertical: 11,
     paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
   },
   thirdButtonText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 12,
+    lineHeight: 16,
     fontWeight: "900",
     textAlign: "center",
+    includeFontPadding: false,
   },
   disabledButton: {
     opacity: 0.62,
   },
   secondActionsRow: {
+    width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
+    alignItems: "stretch",
+    gap: 8,
     marginTop: 12,
   },
   halfButton: {
     flex: 1,
-    minWidth: 140,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 50,
     borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1431,11 +1657,13 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   primaryButtonText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 14,
     lineHeight: 18,
     fontWeight: "900",
     textAlign: "center",
+    includeFontPadding: false,
   },
   outlineButton: {
     borderWidth: 1,

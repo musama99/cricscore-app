@@ -2,6 +2,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export type MatchStatus = "in_progress" | "innings_break" | "completed";
 
+export type StoredSuperOverRound = {
+  round: number;
+  battingFirstTeam: string;
+  firstInnings: Record<string, unknown>;
+  secondInnings: Record<string, unknown>;
+  result: string;
+};
+
 export type SavedMatch = {
   id: string;
   matchName: string;
@@ -11,6 +19,7 @@ export type SavedMatch = {
   result?: string;
   scoreText?: string;
   updatedAt: string;
+  superOverRounds?: StoredSuperOverRound[];
   data: any;
 };
 

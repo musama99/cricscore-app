@@ -21,9 +21,8 @@ import {
 } from "react-native-safe-area-context";
 import ViewShot from "react-native-view-shot";
 
+import { getFixedAspectCaptureSize } from "@/utils/image-export";
 import { useAppTheme } from "@/utils/theme-context";
-
-const APP_LOGO = require("@/assets/images/app-logo.png");
 
 const THEME_BACKGROUNDS = {
   stadium: require("@/assets/images/posters/stadium-theme.png"),
@@ -83,6 +82,15 @@ type InningsSnapshot = {
   currentBowler: string;
   balls: Ball[];
   target?: number;
+  superOverRounds?: SuperOverRound[];
+};
+
+type SuperOverRound = {
+  round: number;
+  battingFirstTeam: string;
+  firstInnings: InningsSnapshot;
+  secondInnings: InningsSnapshot;
+  result: string;
 };
 
 type BatterStat = {
@@ -211,10 +219,35 @@ const isLightPosterTheme = (key: PosterTheme) =>
 const parseSnapshot = (value: unknown): InningsSnapshot | null => {
   try {
     if (!value) return null;
-    const parsed = JSON.parse(String(value));
-    return parsed && Array.isArray(parsed.balls) ? parsed : null;
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return parsed &&
+      typeof parsed === "object" &&
+      Array.isArray((parsed as InningsSnapshot).balls)
+      ? (parsed as InningsSnapshot)
+      : null;
   } catch {
     return null;
+  }
+};
+
+const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
+  try {
+    if (!value) return [];
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item): item is SuperOverRound =>
+            Boolean(
+              item &&
+                parseSnapshot(item.firstInnings) &&
+                parseSnapshot(item.secondInnings),
+            ),
+        )
+      : [];
+  } catch {
+    return [];
   }
 };
 
@@ -463,6 +496,19 @@ export default function MatchPosterScreen() {
     [params.secondInningsData],
   );
 
+  const superOverRounds = useMemo(() => {
+    const explicitRounds = parseSuperOverRounds(params.superOverRounds);
+
+    return explicitRounds.length > 0
+      ? explicitRounds
+      : parseSuperOverRounds(secondInnings?.superOverRounds);
+  }, [params.superOverRounds, secondInnings?.superOverRounds]);
+
+  const latestSuperOver =
+    superOverRounds.length > 0
+      ? superOverRounds[superOverRounds.length - 1]
+      : null;
+
   const allBatters = useMemo(
     () =>
       [
@@ -496,9 +542,6 @@ export default function MatchPosterScreen() {
 
   const posterWidth = Math.min(Math.max(width - 28, 280), 430);
   const posterHeight = posterWidth * (16 / 9);
-  const matchType = firstInnings?.totalOvers
-    ? `${firstInnings.totalOvers} Overs Match`
-    : "Cricket Match";
   const result = splitResult(resultMessage);
   const activeTheme = THEME_CONFIGS[theme];
 
@@ -536,7 +579,15 @@ export default function MatchPosterScreen() {
       throw new Error("Poster is not ready yet.");
     }
 
-    return posterRef.current.capture();
+    const captureSize = getFixedAspectCaptureSize(1440, 9, 16);
+
+    return posterRef.current.capture({
+      format: "png",
+      quality: 1,
+      result: "tmpfile",
+      width: captureSize.width,
+      height: captureSize.height,
+    });
   };
 
   const sharePoster = async () => {
@@ -668,6 +719,13 @@ export default function MatchPosterScreen() {
   const scoreTwo = `${secondInnings.totalRuns}/${secondInnings.totalWicketsDown}`;
   const teamOneShort = shortTeamName(firstInnings.battingTeam);
   const teamTwoShort = shortTeamName(secondInnings.battingTeam);
+  const superOverScoreLine = latestSuperOver
+    ? `SO ${latestSuperOver.round}: ${shortTeamName(
+        latestSuperOver.firstInnings.battingTeam,
+      )} ${latestSuperOver.firstInnings.totalRuns}/${latestSuperOver.firstInnings.totalWicketsDown} · ${shortTeamName(
+        latestSuperOver.secondInnings.battingTeam,
+      )} ${latestSuperOver.secondInnings.totalRuns}/${latestSuperOver.secondInnings.totalWicketsDown}`
+    : "";
 
   const summaryStatCards = [
     {
@@ -695,297 +753,6 @@ export default function MatchPosterScreen() {
         : "—",
     },
   ];
-
-  const renderBrand = (config: ThemeConfig, compact = false) => (
-    <View style={styles.brandWrap}>
-      <View
-        style={[
-          styles.logoGlow,
-          {
-            borderColor: config.accent,
-            backgroundColor: isLightPosterTheme(config.key)
-              ? "rgba(255,255,255,0.84)"
-              : "rgba(2,6,23,0.42)",
-          },
-          compact && styles.logoGlowCompact,
-        ]}
-      >
-        <Image source={APP_LOGO} style={styles.appLogo} resizeMode="contain" />
-      </View>
-
-      <Text
-        style={[
-          styles.brand,
-          { color: config.accent },
-          compact && styles.brandCompact,
-        ]}
-        numberOfLines={1}
-      >
-        CRIC<Text style={{ color: config.text }}>SCORE</Text>
-      </Text>
-
-      {!compact ? (
-        <Text style={[styles.brandSub, { color: config.muted }]}>
-          LIVE CRICKET SCORE
-        </Text>
-      ) : null}
-    </View>
-  );
-
-  const renderPlayerAvatar = (config: ThemeConfig, compact = false) => (
-    <View
-      style={[
-        styles.playerAvatar,
-        compact && styles.playerAvatarCompact,
-        {
-          borderColor: config.accent,
-          backgroundColor: isLightPosterTheme(config.key)
-            ? "#E2E8F0"
-            : "#111827",
-        },
-      ]}
-    >
-      <View
-        style={[
-          styles.avatarHead,
-          compact && styles.avatarHeadCompact,
-          {
-            backgroundColor: isLightPosterTheme(config.key)
-              ? "#94A3B8"
-              : "#A3A3A3",
-          },
-        ]}
-      />
-      <View
-        style={[
-          styles.avatarBody,
-          compact && styles.avatarBodyCompact,
-          {
-            backgroundColor: isLightPosterTheme(config.key)
-              ? "#CBD5E1"
-              : "#737373",
-          },
-        ]}
-      />
-    </View>
-  );
-
-  const renderScoreSide = (
-    name: string,
-    score: string,
-    overs: string,
-    side: "left" | "right",
-    config: ThemeConfig,
-  ) => (
-    <View style={styles.scoreSide}>
-      <View
-        style={[
-          styles.teamBadge,
-          {
-            backgroundColor: side === "left" ? config.teamA : config.teamB,
-            borderColor: isLightPosterTheme(config.key)
-              ? config.border
-              : config.accent,
-          },
-        ]}
-      >
-        <Text style={styles.teamBadgeInitial}>{getInitial(name)}</Text>
-      </View>
-      <Text
-        style={[styles.scoreTeamName, { color: config.text }]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.55}
-      >
-        {shortTeamName(name).toUpperCase()}
-      </Text>
-      <Text
-        style={[styles.scoreValue, { color: config.text }]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.55}
-      >
-        {score}
-      </Text>
-      <Text
-        style={[styles.posterOvers, { color: config.muted }]}
-        numberOfLines={1}
-      >
-        ({overs} overs)
-      </Text>
-    </View>
-  );
-
-  const renderWinnerLine = (config: ThemeConfig, style: PosterTheme) => {
-    if (style === "minimal" || style === "emerald") {
-      return (
-        <View style={styles.minimalWinnerArea}>
-          {result.winner ? (
-            <View
-              style={[
-                styles.minimalWinnerPill,
-                { backgroundColor: config.accentDark },
-              ]}
-            >
-              <Text
-                style={styles.minimalWinnerText}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
-              >
-                {result.winner.toUpperCase()}
-              </Text>
-            </View>
-          ) : null}
-          <Text
-            style={[styles.minimalResultText, { color: config.text }]}
-            numberOfLines={2}
-            adjustsFontSizeToFit
-            minimumFontScale={0.55}
-          >
-            {result.margin}
-          </Text>
-        </View>
-      );
-    }
-
-    if (style === "premium" || style === "nightArena") {
-      return (
-        <View style={styles.premiumResultBlock}>
-          {result.winner ? (
-            <Text
-              style={[styles.premiumWinnerTeam, { color: config.accent }]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {result.winner.toUpperCase()}
-            </Text>
-          ) : null}
-          <Text
-            style={[styles.premiumResultLine, { color: config.text }]}
-            numberOfLines={2}
-            adjustsFontSizeToFit
-            minimumFontScale={0.55}
-          >
-            {result.margin.includes("WON BY") ? (
-              <>
-                WON BY{" "}
-                <Text style={{ color: config.accent }}>
-                  {result.margin.replace("WON BY ", "")}
-                </Text>
-              </>
-            ) : (
-              result.margin
-            )}
-          </Text>
-        </View>
-      );
-    }
-
-    return (
-      <>
-        {result.winner ? (
-          <View
-            style={[styles.winnerBrush, { backgroundColor: config.accent }]}
-          >
-            <Text
-              style={styles.winnerBrushText}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-            >
-              {result.winner.toUpperCase()}
-            </Text>
-          </View>
-        ) : null}
-        <Text
-          style={[styles.resultLine, { color: config.text }]}
-          numberOfLines={2}
-          adjustsFontSizeToFit
-        >
-          {result.margin.includes("WON BY") ? (
-            <>
-              WON BY{" "}
-              <Text style={{ color: config.accent }}>
-                {result.margin.replace("WON BY ", "")}
-              </Text>
-            </>
-          ) : (
-            result.margin
-          )}
-        </Text>
-      </>
-    );
-  };
-
-  const renderPomCard = (config: ThemeConfig, variant: PosterTheme) => {
-    const lightVariant = variant === "minimal" || variant === "emerald";
-    const compactVariant = variant === "stadium" || variant === "nightArena";
-
-    return (
-      <View
-        style={[
-          styles.pomCard,
-          compactVariant && styles.stadiumPomCard,
-          variant === "premium" && styles.premiumPomCard,
-          lightVariant && styles.minimalPomCard,
-          {
-            backgroundColor: lightVariant ? config.card : config.cardSoft,
-            borderColor: config.border,
-          },
-        ]}
-      >
-        <Text
-          style={[
-            styles.pomLabel,
-            { color: lightVariant ? config.accentDark : config.accent },
-          ]}
-          numberOfLines={1}
-        >
-          ★ PLAYER OF THE MATCH ★
-        </Text>
-        <View style={[styles.pomRow, compactVariant && styles.stadiumPomRow]}>
-          {renderPlayerAvatar(config, compactVariant)}
-          <View style={styles.pomInfo}>
-            <Text
-              style={[
-                styles.pomName,
-                compactVariant && styles.stadiumPomName,
-                { color: config.text },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-            >
-              {playerOfMatch.name.toUpperCase()}
-            </Text>
-            <Text
-              style={[
-                styles.pomDetail,
-                compactVariant && styles.stadiumPomDetail,
-                { color: config.accent },
-              ]}
-              numberOfLines={1}
-            >
-              {playerOfMatch.detail}
-            </Text>
-            <Text
-              style={[
-                styles.pomSub,
-                compactVariant && styles.stadiumPomSub,
-                { color: config.text },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-            >
-              {playerOfMatch.subDetail.toUpperCase()}
-            </Text>
-          </View>
-        </View>
-      </View>
-    );
-  };
 
   const renderFooter = (config: ThemeConfig) => (
     <View
@@ -1166,6 +933,19 @@ export default function MatchPosterScreen() {
           >
             {result.full}
           </Text>
+          {latestSuperOver ? (
+            <Text
+              style={[
+                styles.posterSuperOverScore,
+                { color: config.muted },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
+              {superOverScoreLine}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.stadiumProStatsGrid}>
@@ -1400,6 +1180,19 @@ export default function MatchPosterScreen() {
           >
             {result.full}
           </Text>
+          {latestSuperOver ? (
+            <Text
+              style={[
+                styles.posterSuperOverScore,
+                { color: config.muted },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
+              {superOverScoreLine}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.premiumProStatsGrid}>
@@ -1619,6 +1412,19 @@ export default function MatchPosterScreen() {
           >
             {result.full}
           </Text>
+          {latestSuperOver ? (
+            <Text
+              style={[
+                styles.posterSuperOverScore,
+                { color: "#FFFFFF" },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
+              {superOverScoreLine}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.minimalProStatsGrid}>
@@ -1910,6 +1716,19 @@ export default function MatchPosterScreen() {
             >
               {result.full}
             </Text>
+            {latestSuperOver ? (
+              <Text
+                style={[
+                  styles.posterSuperOverScore,
+                  { color: config.muted },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.62}
+              >
+                {superOverScoreLine}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.nightArenaStatsGrid}>
@@ -2130,6 +1949,19 @@ export default function MatchPosterScreen() {
           >
             {result.full}
           </Text>
+          {latestSuperOver ? (
+            <Text
+              style={[
+                styles.posterSuperOverScore,
+                { color: "#FFFFFF" },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.62}
+            >
+              {superOverScoreLine}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.emeraldProStatsGrid}>
@@ -3328,6 +3160,16 @@ const styles = StyleSheet.create({
   stadiumPomSub: {
     fontSize: 9,
     marginTop: 1,
+  },
+  posterSuperOverScore: {
+    width: "100%",
+    fontSize: 8,
+    lineHeight: 11,
+    fontWeight: "900",
+    textAlign: "center",
+    marginTop: 3,
+    letterSpacing: 0.15,
+    includeFontPadding: false,
   },
   posterDate: {
     position: "absolute",

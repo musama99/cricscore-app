@@ -96,6 +96,15 @@ type InningsSnapshot = {
   balls: Ball[];
   target?: number;
   retiredPlayers?: RetiredPlayer[];
+  superOverRounds?: SuperOverRound[];
+};
+
+type SuperOverRound = {
+  round: number;
+  battingFirstTeam: string;
+  firstInnings: InningsSnapshot;
+  secondInnings: InningsSnapshot;
+  result: string;
 };
 type SnapshotOverrides = {
   balls?: Ball[];
@@ -110,6 +119,9 @@ type SaveMatchOverrides = {
   isMatchOver?: boolean;
   matchResult?: MatchResult | null;
   nextBatsmanNumber?: number;
+  originalSecondInningsData?: InningsSnapshot | null;
+  superOverRounds?: SuperOverRound[];
+  superOverDecisionPending?: boolean;
 };
 const PLAYER_NAME_MIN = 2;
 const PLAYER_NAME_MAX = 30;
@@ -158,6 +170,43 @@ const hasPendingFreeHitDecision = (recordedBalls: Ball[]) => {
   }
 
   return false;
+};
+
+const parseInningsSnapshot = (value: unknown): InningsSnapshot | null => {
+  try {
+    if (!value) return null;
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return parsed &&
+      typeof parsed === "object" &&
+      Array.isArray((parsed as InningsSnapshot).balls)
+      ? (parsed as InningsSnapshot)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
+  try {
+    if (!value) return [];
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item): item is SuperOverRound =>
+            Boolean(
+              item &&
+                typeof item === "object" &&
+                Number.isFinite(Number(item.round)) &&
+                parseInningsSnapshot(item.firstInnings) &&
+                parseInningsSnapshot(item.secondInnings),
+            ),
+        )
+      : [];
+  } catch {
+    return [];
+  }
 };
 
 export default function ScoringScreen() {
@@ -409,17 +458,39 @@ export default function ScoringScreen() {
   const totalWickets = Number(params.wickets || 10);
   const inningsNumber = Number(params.innings || 1);
   const target = params.target ? Number(params.target) : null;
+  const isSuperOver = String(params.isSuperOver || "") === "true";
+  const superOverRound = Math.max(1, Number(params.superOverRound || 1));
 
-  const firstInningsData = useMemo<InningsSnapshot | null>(() => {
-    try {
-      const value = params.firstInningsData;
-      if (!value) return null;
-      const parsed = JSON.parse(String(value));
-      return parsed && Array.isArray(parsed.balls) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }, [params.firstInningsData]);
+  const firstInningsData = useMemo(
+    () => parseInningsSnapshot(params.firstInningsData),
+    [params.firstInningsData],
+  );
+
+  const originalFirstInningsData = useMemo(
+    () =>
+      parseInningsSnapshot(params.originalFirstInningsData) ||
+      firstInningsData,
+    [firstInningsData, params.originalFirstInningsData],
+  );
+
+  const originalSecondInningsFromParams = useMemo(
+    () => parseInningsSnapshot(params.originalSecondInningsData),
+    [params.originalSecondInningsData],
+  );
+
+  const superOverFirstInningsData = useMemo(
+    () => parseInningsSnapshot(params.superOverFirstInningsData),
+    [params.superOverFirstInningsData],
+  );
+
+  const initialSuperOverRounds = useMemo(
+    () => parseSuperOverRounds(params.superOverRounds),
+    [params.superOverRounds],
+  );
+
+  const activeFirstInningsData = isSuperOver
+    ? superOverFirstInningsData
+    : firstInningsData;
 
   const [balls, setBalls] = useState<Ball[]>([]);
   const [freeHitPending, setFreeHitPending] = useState(false);
@@ -432,6 +503,17 @@ export default function ScoringScreen() {
   const [showEndInningsModal, setShowEndInningsModal] = useState(false);
   const [showInningsBreakModal, setShowInningsBreakModal] = useState(false);
   const [showEndMatchModal, setShowEndMatchModal] = useState(false);
+  const [showSuperOverOfferModal, setShowSuperOverOfferModal] = useState(false);
+  const [showSuperOverBatFirstModal, setShowSuperOverBatFirstModal] =
+    useState(false);
+  const [pendingCompletedSnapshot, setPendingCompletedSnapshot] =
+    useState<InningsSnapshot | null>(null);
+  const [originalSecondInningsData, setOriginalSecondInningsData] =
+    useState<InningsSnapshot | null>(originalSecondInningsFromParams);
+  const [superOverRounds, setSuperOverRounds] =
+    useState<SuperOverRound[]>(initialSuperOverRounds);
+  const [superOverDecisionPending, setSuperOverDecisionPending] =
+    useState(false);
   const [completedInningsSnapshot, setCompletedInningsSnapshot] =
     useState<InningsSnapshot | null>(null);
   const [isOpeningBreakScorecard, setIsOpeningBreakScorecard] = useState(false);
@@ -465,6 +547,58 @@ export default function ScoringScreen() {
         const data = savedMatch.data;
         const innings = data.currentInningsData;
         const restoredBalls = innings.balls || [];
+        const savedOriginalFirst =
+          parseInningsSnapshot(data.originalFirstInningsData) ||
+          parseInningsSnapshot(data.firstInningsData);
+        const savedOriginalSecond =
+          parseInningsSnapshot(data.originalSecondInningsData) ||
+          parseInningsSnapshot(data.secondInningsData);
+        const savedSuperOverFirst = parseInningsSnapshot(
+          data.superOverFirstInningsData,
+        );
+        const savedRounds = parseSuperOverRounds(data.superOverRounds);
+
+        if (data.isSuperOver && !isSuperOver) {
+          router.replace({
+            pathname: "/scoring",
+            params: {
+              resumeMatchId: savedMatch.id,
+              matchId: savedMatch.id,
+              matchName: data.matchName || savedMatch.matchName,
+              battingTeam: innings.battingTeam,
+              bowlingTeam: innings.bowlingTeam,
+              overs: String(innings.totalOvers || 1),
+              wickets: String(innings.totalWickets || 2),
+              innings: String(innings.innings || data.inningsNumber || 1),
+              target: innings.target ? String(innings.target) : "",
+              isSuperOver: "true",
+              superOverRound: String(data.superOverRound || 1),
+              firstInningsData: savedOriginalFirst
+                ? JSON.stringify(savedOriginalFirst)
+                : "",
+              originalFirstInningsData: savedOriginalFirst
+                ? JSON.stringify(savedOriginalFirst)
+                : "",
+              originalSecondInningsData: savedOriginalSecond
+                ? JSON.stringify(savedOriginalSecond)
+                : "",
+              superOverFirstInningsData: savedSuperOverFirst
+                ? JSON.stringify(savedSuperOverFirst)
+                : "",
+              superOverRounds: JSON.stringify(savedRounds),
+            },
+          });
+          return;
+        }
+
+        setOriginalSecondInningsData(savedOriginalSecond);
+        setSuperOverRounds(savedRounds);
+        setSuperOverDecisionPending(Boolean(data.superOverDecisionPending));
+
+        if (data.superOverDecisionPending) {
+          setPendingCompletedSnapshot(innings);
+          setShowSuperOverOfferModal(true);
+        }
 
         setBalls(restoredBalls);
         setFreeHitPending(getRestoredFreeHitState(restoredBalls));
@@ -511,7 +645,7 @@ export default function ScoringScreen() {
     return () => {
       isActive = false;
     };
-  }, [params.resumeMatchId]);
+  }, [isSuperOver, params.resumeMatchId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -827,11 +961,23 @@ export default function ScoringScreen() {
     score: number,
     wicketsDown: number,
   ) => {
-    if (!target || !firstInningsData) {
+    if (!target || !activeFirstInningsData) {
       return `${battingTeam} scored ${score}/${wicketsDown}`;
     }
 
     const firstInningsRuns = target - 1;
+
+    if (isSuperOver) {
+      if (score >= target) {
+        return `${battingTeam} won the Super Over.`;
+      }
+
+      if (score === firstInningsRuns) {
+        return "Super Over Tied.";
+      }
+
+      return `${bowlingTeam} won the Super Over.`;
+    }
 
     if (score >= target) {
       const wicketsLeft = Math.max(totalWickets - wicketsDown, 0);
@@ -848,7 +994,7 @@ export default function ScoringScreen() {
 
   const getMatchCompletedMessage = (message?: string) => {
     const result = (message || "").trim().replace(/\.$/, "");
-    const emoji = result.toLowerCase().includes("Tied") ? "🤝" : "🏆";
+    const emoji = result.toLowerCase().includes("tied") ? "🤝" : "🏆";
     return `Match Completed🎉\n\n${result} ${emoji}`;
   };
 
@@ -863,26 +1009,106 @@ export default function ScoringScreen() {
       nonStriker: finalNonStriker,
     });
 
-    const finalResult: MatchResult = {
-      title: "Match Completed",
-      message: getSecondInningsResultMessage(
-        finalSnapshot.totalRuns,
-        finalSnapshot.totalWicketsDown,
-      ),
-    };
+    const resultMessage = getSecondInningsResultMessage(
+      finalSnapshot.totalRuns,
+      finalSnapshot.totalWicketsDown,
+    );
 
-    setIsMatchOver(true);
-    setMatchResult(finalResult);
-    setShowMatchCompleteModal(true);
     setShowBowlerModal(false);
     setShowFreeHitDecisionModal(false);
     setFreeHitPending(false);
     setSelectedType(null);
+    setPendingCompletedSnapshot(finalSnapshot);
+
+    if (!isSuperOver && resultMessage === "Match Tied.") {
+      setOriginalSecondInningsData(finalSnapshot);
+      setSuperOverDecisionPending(true);
+      setShowSuperOverOfferModal(true);
+
+      void saveCurrentMatch("in_progress", {
+        currentSnapshot: finalSnapshot,
+        isMatchOver: false,
+        matchResult: null,
+        originalSecondInningsData: finalSnapshot,
+        superOverDecisionPending: true,
+      }).catch((error) => {
+        console.warn("Unable to save the tied match.", error);
+      });
+
+      return;
+    }
+
+    if (isSuperOver && activeFirstInningsData) {
+      const completedRound: SuperOverRound = {
+        round: superOverRound,
+        battingFirstTeam: activeFirstInningsData.battingTeam,
+        firstInnings: activeFirstInningsData,
+        secondInnings: finalSnapshot,
+        result: resultMessage,
+      };
+      const updatedRounds = [...superOverRounds, completedRound];
+
+      setSuperOverRounds(updatedRounds);
+
+      if (resultMessage === "Super Over Tied.") {
+        setSuperOverDecisionPending(true);
+        setShowSuperOverOfferModal(true);
+
+        void saveCurrentMatch("in_progress", {
+          currentSnapshot: finalSnapshot,
+          isMatchOver: false,
+          matchResult: null,
+          originalSecondInningsData,
+          superOverRounds: updatedRounds,
+          superOverDecisionPending: true,
+        }).catch((error) => {
+          console.warn("Unable to save the tied Super Over.", error);
+        });
+
+        return;
+      }
+
+      const finalResult: MatchResult = {
+        title: "Match Completed",
+        message: resultMessage,
+      };
+
+      setSuperOverDecisionPending(false);
+      setIsMatchOver(true);
+      setMatchResult(finalResult);
+      setShowMatchCompleteModal(true);
+
+      void saveCurrentMatch("completed", {
+        currentSnapshot: finalSnapshot,
+        isMatchOver: true,
+        matchResult: finalResult,
+        originalSecondInningsData,
+        superOverRounds: updatedRounds,
+        superOverDecisionPending: false,
+      }).catch((error) => {
+        console.warn("Unable to save the completed Super Over.", error);
+      });
+
+      return;
+    }
+
+    const finalResult: MatchResult = {
+      title: "Match Completed",
+      message: resultMessage,
+    };
+
+    setOriginalSecondInningsData(finalSnapshot);
+    setSuperOverDecisionPending(false);
+    setIsMatchOver(true);
+    setMatchResult(finalResult);
+    setShowMatchCompleteModal(true);
 
     void saveCurrentMatch("completed", {
       currentSnapshot: finalSnapshot,
       isMatchOver: true,
       matchResult: finalResult,
+      originalSecondInningsData: finalSnapshot,
+      superOverDecisionPending: false,
     }).catch((error) => {
       console.warn("Unable to save the completed match.", error);
     });
@@ -1147,6 +1373,10 @@ export default function ScoringScreen() {
       (nextLegalBalls >= totalOvers * 6 || nextWickets >= totalWickets);
     const shouldEndMatch =
       secondInningsTargetReached || secondInningsFinishedWithoutChase;
+    const shouldEndSuperOverFirstInnings =
+      isSuperOver &&
+      inningsNumber === 1 &&
+      (nextLegalBalls >= totalOvers * 6 || nextWickets >= totalWickets);
 
     const inningsStillOpenAfterBall =
       nextLegalBalls < totalOvers * 6 && nextWickets < totalWickets;
@@ -1172,6 +1402,31 @@ export default function ScoringScreen() {
       setFreeHitPending(false);
       setShowFreeHitDecisionModal(false);
       completeMatch(nextBalls, nextStriker, nextNonStriker);
+      return;
+    }
+
+    if (shouldEndSuperOverFirstInnings) {
+      const firstSnapshot = createCurrentInningsSnapshot(1, {
+        balls: nextBalls,
+        striker: nextStriker,
+        nonStriker: nextNonStriker,
+      });
+      const completedSnapshot = {
+        ...firstSnapshot,
+        target: firstSnapshot.totalRuns + 1,
+      };
+
+      setFreeHitPending(false);
+      setShowFreeHitDecisionModal(false);
+      setCompletedInningsSnapshot(completedSnapshot);
+      setShowInningsBreakModal(true);
+
+      void saveCurrentMatch("innings_break", {
+        currentSnapshot: completedSnapshot,
+      }).catch((error) => {
+        console.warn("Unable to save the Super Over innings break.", error);
+      });
+
       return;
     }
 
@@ -1732,6 +1987,39 @@ export default function ScoringScreen() {
     const secondInningsTarget =
       firstSnapshot.target || firstSnapshot.totalRuns + 1;
 
+    if (isSuperOver) {
+      router.replace({
+        pathname: "/scoring",
+        params: {
+          matchId,
+          matchName: firstSnapshot.matchName,
+          battingTeam: firstSnapshot.bowlingTeam,
+          bowlingTeam: firstSnapshot.battingTeam,
+          overs: "1",
+          wickets: "2",
+          innings: "2",
+          target: String(secondInningsTarget),
+          isSuperOver: "true",
+          superOverRound: String(superOverRound),
+          firstInningsData: originalFirstInningsData
+            ? JSON.stringify(originalFirstInningsData)
+            : "",
+          originalFirstInningsData: originalFirstInningsData
+            ? JSON.stringify(originalFirstInningsData)
+            : "",
+          originalSecondInningsData: originalSecondInningsData
+            ? JSON.stringify(originalSecondInningsData)
+            : "",
+          superOverFirstInningsData: JSON.stringify({
+            ...firstSnapshot,
+            target: secondInningsTarget,
+          }),
+          superOverRounds: JSON.stringify(superOverRounds),
+        },
+      });
+      return;
+    }
+
     router.replace({
       pathname: "/scoring",
       params: {
@@ -1780,6 +2068,18 @@ export default function ScoringScreen() {
           target: secondInningsTarget,
         }),
         canStartSecondInnings: "true",
+        isSuperOver: isSuperOver ? "true" : "",
+        superOverRound: isSuperOver ? String(superOverRound) : "",
+        originalFirstInningsData: originalFirstInningsData
+          ? JSON.stringify(originalFirstInningsData)
+          : "",
+        originalSecondInningsData: originalSecondInningsData
+          ? JSON.stringify(originalSecondInningsData)
+          : "",
+        superOverFirstInningsData: isSuperOver
+          ? JSON.stringify(snapshot)
+          : "",
+        superOverRounds: JSON.stringify(superOverRounds),
       },
     });
   };
@@ -1850,24 +2150,93 @@ export default function ScoringScreen() {
   };
 
   const confirmEndMatch = () => {
+    setShowEndMatchModal(false);
+    completeMatch(balls, striker, nonStriker);
+  };
+
+  const finishTiedMatchWithoutAnotherSuperOver = () => {
+    const roundsPlayed = superOverRounds.length;
+    const finalMessage =
+      roundsPlayed > 0
+        ? `Match tied after ${roundsPlayed} Super Over${roundsPlayed === 1 ? "" : "s"}.`
+        : "Match Tied.";
     const finalResult: MatchResult = {
       title: "Match Completed",
-      message: getSecondInningsResultMessage(totalRuns, totalWicketsDown),
+      message: finalMessage,
     };
+    const finalSnapshot =
+      pendingCompletedSnapshot ||
+      createCurrentInningsSnapshot(inningsNumber);
 
-    const finalSnapshot = createCurrentInningsSnapshot(inningsNumber);
-
+    setShowSuperOverOfferModal(false);
+    setSuperOverDecisionPending(false);
     setIsMatchOver(true);
     setMatchResult(finalResult);
-    setShowEndMatchModal(false);
     setShowMatchCompleteModal(true);
 
     void saveCurrentMatch("completed", {
       currentSnapshot: finalSnapshot,
       isMatchOver: true,
       matchResult: finalResult,
+      originalSecondInningsData:
+        originalSecondInningsData ||
+        (!isSuperOver ? finalSnapshot : null),
+      superOverRounds,
+      superOverDecisionPending: false,
     }).catch((error) => {
-      console.warn("Unable to save the completed match.", error);
+      console.warn("Unable to save the tied match.", error);
+    });
+  };
+
+  const askWhoBatsFirstInSuperOver = () => {
+    setShowSuperOverOfferModal(false);
+    setShowSuperOverBatFirstModal(true);
+  };
+
+  const startSuperOverWithTeam = (battingFirst: string) => {
+    const originalFirst = originalFirstInningsData || firstInningsData;
+    const originalSecond =
+      originalSecondInningsData ||
+      (!isSuperOver ? pendingCompletedSnapshot : null);
+
+    if (!originalFirst || !originalSecond) {
+      setShowSuperOverBatFirstModal(false);
+      showNotice(
+        "Super Over Unavailable",
+        "The completed match innings could not be prepared for a Super Over.",
+        "⚠️",
+      );
+      return;
+    }
+
+    const firstTeam = originalFirst.battingTeam;
+    const secondTeam = originalFirst.bowlingTeam;
+    const bowlingFirst =
+      battingFirst === firstTeam ? secondTeam : firstTeam;
+    const nextRound = superOverRounds.length + 1;
+
+    setShowSuperOverBatFirstModal(false);
+    setSuperOverDecisionPending(false);
+
+    router.replace({
+      pathname: "/scoring",
+      params: {
+        matchId,
+        matchName,
+        battingTeam: battingFirst,
+        bowlingTeam: bowlingFirst,
+        overs: "1",
+        wickets: "2",
+        innings: "1",
+        target: "",
+        isSuperOver: "true",
+        superOverRound: String(nextRound),
+        firstInningsData: JSON.stringify(originalFirst),
+        originalFirstInningsData: JSON.stringify(originalFirst),
+        originalSecondInningsData: JSON.stringify(originalSecond),
+        superOverFirstInningsData: "",
+        superOverRounds: JSON.stringify(superOverRounds),
+      },
     });
   };
 
@@ -1911,6 +2280,18 @@ export default function ScoringScreen() {
     firstInningsData: firstInningsData ? JSON.stringify(firstInningsData) : "",
     isMatchOver: isMatchOver ? "true" : "",
     matchResultMessage: matchResult?.message || "",
+    isSuperOver: isSuperOver ? "true" : "",
+    superOverRound: isSuperOver ? String(superOverRound) : "",
+    originalFirstInningsData: originalFirstInningsData
+      ? JSON.stringify(originalFirstInningsData)
+      : "",
+    originalSecondInningsData: originalSecondInningsData
+      ? JSON.stringify(originalSecondInningsData)
+      : "",
+    superOverFirstInningsData: superOverFirstInningsData
+      ? JSON.stringify(superOverFirstInningsData)
+      : "",
+    superOverRounds: JSON.stringify(superOverRounds),
   });
 
   const goToScorecard = () => {
@@ -1934,12 +2315,17 @@ export default function ScoringScreen() {
   };
 
   const goToMatchSummary = () => {
-    if (!firstInningsData) {
+    const resolvedFirstInnings =
+      originalFirstInningsData || firstInningsData;
+    const resolvedSecondInnings = isSuperOver
+      ? originalSecondInningsData
+      : createCurrentInningsSnapshot(2);
+
+    if (!resolvedFirstInnings || !resolvedSecondInnings) {
       goToScorecard();
       return;
     }
 
-    const secondInningsData = createCurrentInningsSnapshot(2);
     const resultMessage =
       matchResult?.message ||
       getSecondInningsResultMessage(totalRuns, totalWicketsDown);
@@ -1947,10 +2333,15 @@ export default function ScoringScreen() {
     router.push({
       pathname: "/match-summary",
       params: {
+        matchId,
         matchName,
         matchResultMessage: resultMessage,
-        firstInningsData: JSON.stringify(firstInningsData),
-        secondInningsData: JSON.stringify(secondInningsData),
+        firstInningsData: JSON.stringify(resolvedFirstInnings),
+        secondInningsData: JSON.stringify({
+          ...resolvedSecondInnings,
+          superOverRounds,
+        }),
+        superOverRounds: JSON.stringify(superOverRounds),
       },
     });
   };
@@ -1974,34 +2365,90 @@ export default function ScoringScreen() {
       const finalNextBatsmanNumber =
         overrides.nextBatsmanNumber ?? nextBatsmanNumber;
 
+      const storedOriginalFirst =
+        originalFirstInningsData || firstInningsData;
+
+      const storedOriginalSecond =
+        overrides.originalSecondInningsData !== undefined
+          ? overrides.originalSecondInningsData
+          : originalSecondInningsData;
+
+      const storedSuperOverRounds =
+        overrides.superOverRounds ?? superOverRounds;
+
+      const decisionPending =
+        overrides.superOverDecisionPending ?? superOverDecisionPending;
+
+      const originalSecondWithSuperOvers = storedOriginalSecond
+        ? {
+            ...storedOriginalSecond,
+            superOverRounds: storedSuperOverRounds,
+          }
+        : null;
+
+      const storageCurrentSnapshot =
+        finalIsMatchOver && originalSecondWithSuperOvers
+          ? originalSecondWithSuperOvers
+          : currentSnapshot;
+
+      const storedTotalOvers =
+        finalIsMatchOver && storedOriginalFirst
+          ? storedOriginalFirst.totalOvers
+          : totalOvers;
+      const storedTotalWickets =
+        finalIsMatchOver && storedOriginalFirst
+          ? storedOriginalFirst.totalWickets
+          : totalWickets;
+      const storedInningsNumber =
+        finalIsMatchOver && originalSecondWithSuperOvers
+          ? 2
+          : inningsNumber;
+
       const savedTarget =
         status === "innings_break" && inningsNumber === 1
           ? (currentSnapshot.target ?? null)
-          : target;
+          : finalIsMatchOver && originalSecondWithSuperOvers
+            ? (originalSecondWithSuperOvers.target ?? null)
+            : target;
 
       await saveMatch({
         id: matchId,
         matchName,
-        battingTeam,
-        bowlingTeam,
+        battingTeam: storageCurrentSnapshot.battingTeam,
+        bowlingTeam: storageCurrentSnapshot.bowlingTeam,
         status,
         result: finalMatchResult?.message || "",
         scoreText:
-          `${currentSnapshot.totalRuns}/` +
-          `${currentSnapshot.totalWicketsDown} ` +
-          `(${currentSnapshot.oversDisplay})`,
+          `${storageCurrentSnapshot.totalRuns}/` +
+          `${storageCurrentSnapshot.totalWicketsDown} ` +
+          `(${storageCurrentSnapshot.oversDisplay})`,
         updatedAt: new Date().toISOString(),
+        superOverRounds: storedSuperOverRounds,
         data: {
           matchId,
           matchName,
-          battingTeam,
-          bowlingTeam,
-          totalOvers,
-          totalWickets,
-          inningsNumber,
+          battingTeam: storageCurrentSnapshot.battingTeam,
+          bowlingTeam: storageCurrentSnapshot.bowlingTeam,
+          totalOvers: storedTotalOvers,
+          totalWickets: storedTotalWickets,
+          inningsNumber: storedInningsNumber,
           target: savedTarget,
-          firstInningsData,
-          currentInningsData: currentSnapshot,
+          firstInningsData: storedOriginalFirst,
+          secondInningsData: originalSecondWithSuperOvers,
+          originalFirstInningsData: storedOriginalFirst,
+          originalSecondInningsData: originalSecondWithSuperOvers,
+          currentInningsData: storageCurrentSnapshot,
+          superOverCurrentInningsData: isSuperOver
+            ? currentSnapshot
+            : null,
+          superOverFirstInningsData: isSuperOver
+            ? superOverFirstInningsData ||
+              (inningsNumber === 1 ? currentSnapshot : null)
+            : null,
+          superOverRounds: storedSuperOverRounds,
+          isSuperOver,
+          superOverRound: isSuperOver ? superOverRound : null,
+          superOverDecisionPending: decisionPending,
           isMatchOver: finalIsMatchOver,
           matchResult: finalMatchResult,
           nextBatsmanNumber: finalNextBatsmanNumber,
@@ -2011,17 +2458,22 @@ export default function ScoringScreen() {
     [
       matchId,
       matchName,
-      battingTeam,
-      bowlingTeam,
       totalOvers,
       totalWickets,
       inningsNumber,
       target,
       firstInningsData,
+      originalFirstInningsData,
+      originalSecondInningsData,
       createCurrentInningsSnapshot,
       isMatchOver,
       matchResult,
       nextBatsmanNumber,
+      isSuperOver,
+      superOverRound,
+      superOverFirstInningsData,
+      superOverRounds,
+      superOverDecisionPending,
     ],
   );
 
@@ -2131,6 +2583,17 @@ export default function ScoringScreen() {
               <Text style={[styles.homeText, themed.homeText]}>⚙️</Text>
             </TouchableOpacity>
           </View>
+
+          {isSuperOver ? (
+            <View style={styles.superOverLiveBanner}>
+              <Text style={styles.superOverLiveTitle}>
+                ⚡ SUPER OVER · ROUND {superOverRound}
+              </Text>
+              <Text style={styles.superOverLiveSubtitle}>
+                1 over · 2 wickets · {inningsNumber === 1 ? "First innings" : "Chase"}
+              </Text>
+            </View>
+          ) : null}
 
           <View style={styles.scorePanel}>
             <View style={styles.scoreTeamsRow}>
@@ -2726,7 +3189,15 @@ export default function ScoringScreen() {
               accessibilityRole="button"
             >
               <Text style={styles.quickActionIcon}>↩️</Text>
-              <Text style={styles.quickActionText}>Undo</Text>
+              <Text
+                style={styles.quickActionText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                allowFontScaling={false}
+              >
+                Undo
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2735,7 +3206,15 @@ export default function ScoringScreen() {
               accessibilityRole="button"
             >
               <Text style={styles.quickActionIcon}>🔁</Text>
-              <Text style={styles.quickActionText}>Swap Strike</Text>
+              <Text
+                style={styles.quickActionText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                allowFontScaling={false}
+              >
+                Swap Strike
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2744,7 +3223,15 @@ export default function ScoringScreen() {
               accessibilityRole="button"
             >
               <Text style={styles.quickActionIcon}>👤</Text>
-              <Text style={styles.quickActionText}>Retire</Text>
+              <Text
+                style={styles.quickActionText}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                allowFontScaling={false}
+              >
+                Retire
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -2755,7 +3242,15 @@ export default function ScoringScreen() {
               accessibilityRole="button"
             >
               <Text style={styles.bottomActionIcon}>📋</Text>
-              <Text style={styles.bottomActionLabel}>Scorecard</Text>
+              <Text
+                style={styles.bottomActionLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                allowFontScaling={false}
+              >
+                Scorecard
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2765,8 +3260,22 @@ export default function ScoringScreen() {
             >
               <Text style={styles.partnershipIcon}>🤝</Text>
               <View style={styles.partnershipTextBox}>
-                <Text style={styles.partnershipLabel}>Partnership</Text>
-                <Text style={styles.partnershipValue}>
+                <Text
+                  style={styles.partnershipLabel}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                  allowFontScaling={false}
+                >
+                  Partnership
+                </Text>
+                <Text
+                  style={styles.partnershipValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                  allowFontScaling={false}
+                >
                   {currentPartnership.runs}({currentPartnership.balls})
                 </Text>
               </View>
@@ -2778,7 +3287,15 @@ export default function ScoringScreen() {
               accessibilityRole="button"
             >
               <Text style={styles.endActionIcon}>🚩</Text>
-              <Text style={styles.endActionLabel}>End Innings</Text>
+              <Text
+                style={styles.endActionLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.68}
+                allowFontScaling={false}
+              >
+                End Innings
+              </Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -2802,12 +3319,12 @@ export default function ScoringScreen() {
               </View>
 
               <Text style={[styles.darkModalTitle, themed.darkModalTitle]}>
-                End 1st Innings?
+                {isSuperOver ? "End Super Over Innings?" : "End 1st Innings?"}
               </Text>
               <Text
                 style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
               >
-                Please confirm before starting the chase.
+                {isSuperOver ? "Confirm the first Super Over innings before the chase." : "Please confirm before starting the chase."}
               </Text>
 
               <View style={styles.inningsScorePreview}>
@@ -2841,6 +3358,10 @@ export default function ScoringScreen() {
                       styles.darkSecondaryButtonText,
                       themed.darkSecondaryButtonText,
                     ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.76}
+                    allowFontScaling={false}
                   >
                     Cancel
                   </Text>
@@ -2851,7 +3372,15 @@ export default function ScoringScreen() {
                   onPress={confirmEndFirstInnings}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.darkPrimaryButtonText}>End Innings</Text>
+                  <Text
+                    style={styles.darkPrimaryButtonText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    allowFontScaling={false}
+                  >
+                    End Innings
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -2877,7 +3406,7 @@ export default function ScoringScreen() {
               </View>
 
               <Text style={[styles.darkModalTitle, themed.darkModalTitle]}>
-                Innings Break
+                {isSuperOver ? "Super Over Break" : "Innings Break"}
               </Text>
               <Text
                 style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
@@ -2889,7 +3418,7 @@ export default function ScoringScreen() {
               <View style={[styles.breakSummaryCard, themed.breakSummaryCard]}>
                 <View>
                   <Text style={[styles.breakLabel, themed.breakLabel]}>
-                    1st Innings
+                    {isSuperOver ? `Super Over ${superOverRound}` : "1st Innings"}
                   </Text>
                   <Text style={[styles.breakTeam, themed.breakTeam]}>
                     {battingTeam}
@@ -3003,6 +3532,10 @@ export default function ScoringScreen() {
                       styles.darkSecondaryButtonText,
                       themed.darkSecondaryButtonText,
                     ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.76}
+                    allowFontScaling={false}
                   >
                     Cancel
                   </Text>
@@ -3013,9 +3546,174 @@ export default function ScoringScreen() {
                   onPress={confirmEndMatch}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.darkPrimaryButtonText}>End Match</Text>
+                  <Text
+                    style={styles.darkPrimaryButtonText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    allowFontScaling={false}
+                  >
+                    End Match
+                  </Text>
                 </TouchableOpacity>
               </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          visible={showSuperOverOfferModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => undefined}
+        >
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
+            <View style={[styles.darkModalCard, themed.darkModalCard]}>
+              <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
+                <Text style={styles.modalIconText}>🤝</Text>
+              </View>
+
+              <Text style={[styles.darkModalTitle, themed.darkModalTitle]}>
+                {superOverRounds.length > 0
+                  ? "Super Over Tied"
+                  : "Match Tied"}
+              </Text>
+              <Text
+                style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
+              >
+                {superOverRounds.length > 0
+                  ? "The Super Over also finished level. Play another Super Over?"
+                  : "Both teams finished on the same score. Play a Super Over?"}
+              </Text>
+
+              <View style={styles.darkModalActionsRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.darkSecondaryButton,
+                    themed.darkSecondaryButton,
+                  ]}
+                  onPress={finishTiedMatchWithoutAnotherSuperOver}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={[
+                      styles.darkSecondaryButtonText,
+                      themed.darkSecondaryButtonText,
+                    ]}
+                    numberOfLines={2}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                    allowFontScaling={false}
+                  >
+                    End as Tie
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.superOverPlayButton}
+                  onPress={askWhoBatsFirstInSuperOver}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={styles.darkPrimaryButtonText}
+                    numberOfLines={2}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.68}
+                    allowFontScaling={false}
+                  >
+                    {superOverRounds.length > 0
+                      ? "Another Super Over"
+                      : "Play Super Over"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          visible={showSuperOverBatFirstModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowSuperOverBatFirstModal(false)}
+        >
+          <View
+            style={[
+              styles.darkModalOverlay,
+              themed.darkModalOverlay,
+              modalInsetsStyle,
+            ]}
+          >
+            <View style={[styles.darkModalCard, themed.darkModalCard]}>
+              <View style={[styles.modalIconCircle, themed.modalIconCircle]}>
+                <Text style={styles.modalIconText}>⚡</Text>
+              </View>
+
+              <Text style={[styles.darkModalTitle, themed.darkModalTitle]}>
+                Who Bats First?
+              </Text>
+              <Text
+                style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
+              >
+                Select the team that will bat first in Super Over{" "}
+                {superOverRounds.length + 1}.
+              </Text>
+
+              <View style={styles.superOverTeamActions}>
+                {[
+                  originalFirstInningsData?.battingTeam,
+                  originalFirstInningsData?.bowlingTeam,
+                ]
+                  .filter((team): team is string => Boolean(team))
+                  .map((team) => (
+                    <TouchableOpacity
+                      key={team}
+                      style={[
+                        styles.superOverTeamButton,
+                        { backgroundColor: colors.primary },
+                      ]}
+                      onPress={() => startSuperOverWithTeam(team)}
+                      accessibilityRole="button"
+                    >
+                      <Text
+                        style={styles.superOverTeamButtonText}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.62}
+                        allowFontScaling={false}
+                      >
+                        🏏 {team}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.darkOutlineFullButton,
+                  themed.darkOutlineFullButton,
+                ]}
+                onPress={() => {
+                  setShowSuperOverBatFirstModal(false);
+                  setShowSuperOverOfferModal(true);
+                }}
+                accessibilityRole="button"
+              >
+                <Text
+                  style={[
+                    styles.darkOutlineButtonText,
+                    themed.darkOutlineButtonText,
+                  ]}
+                >
+                  Back
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
         </Modal>
@@ -3254,6 +3952,10 @@ export default function ScoringScreen() {
                       styles.freeHitDecisionNoText,
                       themed.darkSecondaryButtonText,
                     ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    allowFontScaling={false}
                   >
                     No Free Hit
                   </Text>
@@ -3268,7 +3970,13 @@ export default function ScoringScreen() {
                   accessibilityLabel="Apply a free hit to the next delivery"
                   accessibilityRole="button"
                 >
-                  <Text style={styles.freeHitDecisionYesText}>
+                  <Text
+                    style={styles.freeHitDecisionYesText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    allowFontScaling={false}
+                  >
                     Yes, Free Hit
                   </Text>
                 </TouchableOpacity>
@@ -3357,7 +4065,13 @@ export default function ScoringScreen() {
                   accessibilityState={{ selected: setupStriker === "b1" }}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.choiceText, themed.choiceText]}>
+                  <Text
+                    style={[styles.choiceText, themed.choiceText]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                    allowFontScaling={false}
+                  >
                     {setupBatsman1 || "Batsman 1"}
                   </Text>
                 </TouchableOpacity>
@@ -3373,7 +4087,13 @@ export default function ScoringScreen() {
                   accessibilityState={{ selected: setupStriker === "b2" }}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.choiceText, themed.choiceText]}>
+                  <Text
+                    style={[styles.choiceText, themed.choiceText]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                    allowFontScaling={false}
+                  >
                     {setupBatsman2 || "Batsman 2"}
                   </Text>
                 </TouchableOpacity>
@@ -3526,7 +4246,13 @@ export default function ScoringScreen() {
                   accessibilityState={{ selected: outPlayer === "striker" }}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.choiceText, themed.choiceText]}>
+                  <Text
+                    style={[styles.choiceText, themed.choiceText]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                    allowFontScaling={false}
+                  >
                     {striker}
                   </Text>
                 </TouchableOpacity>
@@ -3547,7 +4273,13 @@ export default function ScoringScreen() {
                   }}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.choiceText, themed.choiceText]}>
+                  <Text
+                    style={[styles.choiceText, themed.choiceText]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                    allowFontScaling={false}
+                  >
                     {nonStriker}
                   </Text>
                 </TouchableOpacity>
@@ -3590,7 +4322,13 @@ export default function ScoringScreen() {
                     }}
                     accessibilityRole="button"
                   >
-                    <Text style={[styles.choiceText, themed.choiceText]}>
+                    <Text
+                      style={[styles.choiceText, themed.choiceText]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.62}
+                      allowFontScaling={false}
+                    >
                       {item.label}
                     </Text>
                   </TouchableOpacity>
@@ -3714,7 +4452,13 @@ export default function ScoringScreen() {
                   accessibilityState={{ selected: retirePlayer === "striker" }}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.choiceText, themed.choiceText]}>
+                  <Text
+                    style={[styles.choiceText, themed.choiceText]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                    allowFontScaling={false}
+                  >
                     {striker}
                   </Text>
                 </TouchableOpacity>
@@ -3732,7 +4476,13 @@ export default function ScoringScreen() {
                   }}
                   accessibilityRole="button"
                 >
-                  <Text style={[styles.choiceText, themed.choiceText]}>
+                  <Text
+                    style={[styles.choiceText, themed.choiceText]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.62}
+                    allowFontScaling={false}
+                  >
                     {nonStriker}
                   </Text>
                 </TouchableOpacity>
@@ -3756,7 +4506,13 @@ export default function ScoringScreen() {
                     accessibilityState={{ selected: retireReason === reason }}
                     accessibilityRole="button"
                   >
-                    <Text style={[styles.choiceText, themed.choiceText]}>
+                    <Text
+                      style={[styles.choiceText, themed.choiceText]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.62}
+                      allowFontScaling={false}
+                    >
                       {reason}
                     </Text>
                   </TouchableOpacity>
@@ -4025,33 +4781,45 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
   darkModalActionsRow: {
+    width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: 10,
     marginTop: 16,
   },
   darkSecondaryButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     backgroundColor: "#1E293B",
     borderRadius: 14,
-    paddingVertical: 13,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: "#334155",
   },
   darkSecondaryButtonText: {
+    width: "100%",
     color: "#CBD5E1",
     fontSize: 14,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   darkDangerButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     backgroundColor: "#DC2626",
     borderRadius: 14,
-    paddingVertical: 13,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
   },
   darkPrimaryButtonText: {
     color: "#FFFFFF",
@@ -4201,21 +4969,37 @@ const styles = StyleSheet.create({
     color: "#111827",
     marginBottom: 10,
   },
-  optionRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  optionRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+  },
   choiceButton: {
     flex: 1,
-    minWidth: 120,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 44,
     borderWidth: 1,
     borderColor: "#D1D5DB",
     borderRadius: 10,
-    paddingVertical: 11,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
   },
   choiceActive: {
     backgroundColor: "#16A34A",
     borderColor: "#16A34A",
   },
-  choiceText: { color: "#111827", fontWeight: "800", fontSize: 12 },
+  choiceText: {
+    width: "100%",
+    color: "#111827",
+    fontWeight: "800",
+    fontSize: 12,
+    textAlign: "center",
+    includeFontPadding: false,
+  },
   wicketGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   wicketOption: {
     width: "31%",
@@ -4407,6 +5191,66 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginTop: 2,
   },
+  superOverLiveBanner: {
+    width: "100%",
+    borderRadius: 14,
+    backgroundColor: "#4C1D95",
+    borderWidth: 1,
+    borderColor: "#A78BFA",
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+    alignItems: "center",
+  },
+  superOverLiveTitle: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "900",
+    letterSpacing: 0.7,
+    textAlign: "center",
+  },
+  superOverLiveSubtitle: {
+    color: "#DDD6FE",
+    fontSize: 10,
+    fontWeight: "800",
+    marginTop: 2,
+    textAlign: "center",
+  },
+  superOverPlayButton: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
+    backgroundColor: "#16A34A",
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  superOverTeamActions: {
+    width: "100%",
+    marginTop: 18,
+    gap: 10,
+  },
+  superOverTeamButton: {
+    width: "100%",
+    minHeight: 48,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  superOverTeamButtonText: {
+    width: "100%",
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
+  },
+
   scorePanel: {
     backgroundColor: "#16A34A",
     borderRadius: 16,
@@ -4874,23 +5718,28 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   quickActions: {
+    width: "100%",
     backgroundColor: "#1E293B",
     borderRadius: 14,
     padding: 8,
     marginBottom: 7,
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: 7,
     borderWidth: 1,
     borderColor: "#334155",
   },
   quickActionButton: {
     flex: 1,
-    minWidth: 82,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     backgroundColor: "#0F172A",
     borderRadius: 10,
-    paddingVertical: 4, // reduced from 7
+    paddingVertical: 4,
+    paddingHorizontal: 3,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: "#334155",
   },
@@ -4899,10 +5748,12 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   quickActionText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 10,
     fontWeight: "900",
     textAlign: "center",
+    includeFontPadding: false,
   },
   timelineCard: {
     backgroundColor: "#F8FAFC",
@@ -4980,19 +5831,21 @@ const styles = StyleSheet.create({
     backgroundColor: "#DC2626",
   },
   inningsActions: {
+    width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: 8,
     marginTop: 0,
     marginBottom: 2,
-    alignItems: "center",
+    alignItems: "stretch",
   },
   scorecardActionButton: {
     flex: 1,
-    minWidth: 100,
-    minHeight: 52,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 56,
     backgroundColor: "#F8FAFC",
     borderRadius: 12,
+    paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
@@ -5000,8 +5853,9 @@ const styles = StyleSheet.create({
   },
   partnershipActionButton: {
     flex: 1.45,
-    minWidth: 140,
-    minHeight: 58,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 56,
     backgroundColor: "#FACC15",
     borderRadius: 14,
     alignItems: "center",
@@ -5009,33 +5863,41 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#EAB308",
     flexDirection: "row",
-    paddingHorizontal: 8,
+    paddingHorizontal: 5,
   },
   partnershipIcon: {
     fontSize: 21,
     marginRight: 6,
   },
   partnershipTextBox: {
+    flex: 1,
+    minWidth: 0,
     alignItems: "flex-start",
   },
   partnershipLabel: {
+    width: "100%",
     color: "#0F172A",
     fontWeight: "900",
     fontSize: 9,
     textTransform: "uppercase",
+    includeFontPadding: false,
   },
   partnershipValue: {
+    width: "100%",
     color: "#0F172A",
     fontWeight: "900",
     fontSize: 16,
     marginTop: 1,
+    includeFontPadding: false,
   },
   endInningsActionButton: {
     flex: 1,
-    minWidth: 100,
-    minHeight: 52,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 56,
     backgroundColor: "#DC2626",
     borderRadius: 12,
+    paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -5044,21 +5906,25 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   bottomActionLabel: {
+    width: "100%",
     color: "#0F172A",
     fontWeight: "900",
     fontSize: 11,
     textAlign: "center",
+    includeFontPadding: false,
   },
   endActionIcon: {
     fontSize: 18,
     marginBottom: 3,
   },
   endActionLabel: {
+    width: "100%",
     color: "#FFFFFF",
     fontWeight: "900",
     fontSize: 11,
     textAlign: "center",
     textTransform: "uppercase",
+    includeFontPadding: false,
   },
   inningsActionText: {
     color: "#FFFFFF",
@@ -5084,18 +5950,19 @@ const styles = StyleSheet.create({
   freeHitDecisionActions: {
     width: "100%",
     flexDirection: "row",
-    flexWrap: "wrap",
+    alignItems: "stretch",
     gap: 10,
     marginTop: 20,
   },
   freeHitDecisionButton: {
     flex: 1,
-    minWidth: 135,
+    flexBasis: 0,
+    minWidth: 0,
     minHeight: 48,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: 6,
   },
   freeHitDecisionNoButton: {
     borderWidth: 1,
@@ -5104,13 +5971,19 @@ const styles = StyleSheet.create({
     backgroundColor: "#EA580C",
   },
   freeHitDecisionNoText: {
+    width: "100%",
     fontSize: 14,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   freeHitDecisionYesText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
   },
   disabledAction: {
     opacity: 0.55,

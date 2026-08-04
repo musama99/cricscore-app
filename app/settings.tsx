@@ -298,7 +298,13 @@ export default function SettingsScreen() {
                 disabled={isResetting}
                 accessibilityRole="button"
               >
-                <Text style={[styles.modalCancelText, { color: colors.text }]}>
+                <Text
+                  style={[styles.modalCancelText, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.76}
+                  allowFontScaling={false}
+                >
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -312,7 +318,13 @@ export default function SettingsScreen() {
                 disabled={isResetting}
                 accessibilityRole="button"
               >
-                <Text style={styles.modalDeleteText}>
+                <Text
+                  style={styles.modalDeleteText}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
+                  allowFontScaling={false}
+                >
                   {isResetting ? "Deleting..." : "Delete All"}
                 </Text>
               </TouchableOpacity>
@@ -540,30 +552,51 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   modalActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginTop: 20,
     width: "100%",
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+    marginTop: 20,
   },
   modalCancelButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    paddingVertical: 13,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
   },
-  modalCancelText: { fontSize: 14, fontWeight: "900" },
+  modalCancelText: {
+    width: "100%",
+    fontSize: 14,
+    fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
+  },
   modalDeleteButton: {
     flex: 1,
-    minWidth: 130,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 48,
     borderRadius: 14,
-    paddingVertical: 13,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#DC2626",
   },
-  modalDeleteText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
+  modalDeleteText: {
+    width: "100%",
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "900",
+    textAlign: "center",
+    includeFontPadding: false,
+  },
   successIconCircle: {
     width: 64,
     height: 64,
