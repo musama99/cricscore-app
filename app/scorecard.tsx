@@ -589,13 +589,12 @@ const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
     const parsed = typeof value === "string" ? JSON.parse(value) : value;
 
     return Array.isArray(parsed)
-      ? parsed.filter(
-          (item): item is SuperOverRound =>
-            Boolean(
-              item &&
-                parseInningsSnapshot(item.firstInnings) &&
-                parseInningsSnapshot(item.secondInnings),
-            ),
+      ? parsed.filter((item): item is SuperOverRound =>
+          Boolean(
+            item &&
+            parseInningsSnapshot(item.firstInnings) &&
+            parseInningsSnapshot(item.secondInnings),
+          ),
         )
       : [];
   } catch {
@@ -663,10 +662,7 @@ export default function ScorecardScreen() {
   }, [params.retiredPlayers]);
 
   const isSuperOverRoute = String(params.isSuperOver || "") === "true";
-  const superOverRoundNumber = Math.max(
-    1,
-    Number(params.superOverRound || 1),
-  );
+  const superOverRoundNumber = Math.max(1, Number(params.superOverRound || 1));
 
   const routeFirstInningsData = useMemo(
     () => parseInningsSnapshot(params.firstInningsData),
@@ -754,8 +750,8 @@ export default function ScorecardScreen() {
 
   const hasTwoInningsView = Boolean(
     firstInningsData &&
-      inningsNumber === 2 &&
-      (!isSuperOverRoute || isMatchOver),
+    inningsNumber === 2 &&
+    (!isSuperOverRoute || isMatchOver),
   );
   const [selectedInnings, setSelectedInnings] = useState<"first" | "second">(
     hasTwoInningsView ? "second" : "first",
@@ -843,12 +839,7 @@ export default function ScorecardScreen() {
 
       const exportLayout = await waitForExportLayout();
       const captureSize = isValidImageExportLayout(exportLayout)
-        ? getHighQualityCaptureSize(
-            exportLayout,
-            1440,
-            18000,
-            22_000_000,
-          )
+        ? getHighQualityCaptureSize(exportLayout, 1440, 18000, 22_000_000)
         : null;
 
       return await captureRef(scorecardCaptureRef.current, {
@@ -962,11 +953,12 @@ export default function ScorecardScreen() {
     }
   };
 
-  const displayData = isSuperOverRoute && !isMatchOver
-    ? routeCurrentInningsData
-    : selectedInnings === "first" && firstInningsData
-      ? firstInningsData
-      : currentInningsData;
+  const displayData =
+    isSuperOverRoute && !isMatchOver
+      ? routeCurrentInningsData
+      : selectedInnings === "first" && firstInningsData
+        ? firstInningsData
+        : currentInningsData;
 
   const matchName = displayData.matchName;
   const battingTeam = displayData.battingTeam;
@@ -1431,9 +1423,7 @@ export default function ScorecardScreen() {
           originalSecondInningsData: originalSecondInningsData
             ? JSON.stringify(originalSecondInningsData)
             : "",
-          superOverFirstInningsData: JSON.stringify(
-            superOverFirstInningsData,
-          ),
+          superOverFirstInningsData: JSON.stringify(superOverFirstInningsData),
           superOverRounds: JSON.stringify(superOverRounds),
         },
       });
@@ -1725,22 +1715,49 @@ export default function ScorecardScreen() {
               key={`export-bowler-${bowler.name}`}
               style={[styles.tableRow, { borderTopColor: colors.border }]}
             >
-              <Text style={[styles.nameCellText, { color: colors.text }]}>
-                {bowler.name}
-              </Text>
-              <Text style={[styles.cell, { color: colors.text }]}>
+              <View style={styles.nameCell}>
+                <Text
+                  style={[styles.nameCellText, { color: colors.text }]}
+                  numberOfLines={2}
+                  ellipsizeMode="tail"
+                  allowFontScaling={false}
+                >
+                  {bowler.name}
+                </Text>
+              </View>
+              <Text
+                style={[styles.cell, { color: colors.text }]}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
                 {bowler.overs}
               </Text>
-              <Text style={[styles.cell, { color: colors.text }]}>
+              <Text
+                style={[styles.cell, { color: colors.text }]}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
                 {bowler.maidens}
               </Text>
-              <Text style={[styles.cell, { color: colors.text }]}>
+              <Text
+                style={[styles.cell, { color: colors.text }]}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
                 {bowler.runs}
               </Text>
-              <Text style={[styles.cell, { color: colors.text }]}>
+              <Text
+                style={[styles.cell, { color: colors.text }]}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
                 {bowler.wickets}
               </Text>
-              <Text style={[styles.cell, { color: colors.text }]}>
+              <Text
+                style={[styles.cell, { color: colors.text }]}
+                numberOfLines={1}
+                allowFontScaling={false}
+              >
                 {bowler.economy}
               </Text>
             </View>
@@ -1779,11 +1796,15 @@ export default function ScorecardScreen() {
               ]}
             >
               <View style={styles.overTopRow}>
-                <View>
+                <View style={styles.overTopInfo}>
                   <Text style={[styles.overTitle, { color: colors.text }]}>
                     Over {over.over}
                   </Text>
-                  <Text style={[styles.overBowler, { color: colors.muted }]}>
+                  <Text
+                    style={[styles.overBowler, { color: colors.muted }]}
+                    numberOfLines={2}
+                    ellipsizeMode="tail"
+                  >
                     Bowler: {over.bowler}
                   </Text>
                 </View>
@@ -1919,7 +1940,8 @@ export default function ScorecardScreen() {
                 <View style={styles.partnershipScoreRow}>
                   <View style={styles.partnershipBatterSide}>
                     <Text
-                      numberOfLines={1}
+                      numberOfLines={2}
+                      ellipsizeMode="tail"
                       style={[
                         styles.partnershipBatterName,
                         { color: colors.text },
@@ -1976,7 +1998,8 @@ export default function ScorecardScreen() {
 
                   <View style={styles.partnershipBatterSide}>
                     <Text
-                      numberOfLines={1}
+                      numberOfLines={2}
+                      ellipsizeMode="tail"
                       style={[
                         styles.partnershipBatterName,
                         { color: colors.text, textAlign: "right" },
@@ -2723,7 +2746,8 @@ export default function ScorecardScreen() {
                                     styles.nameCellText,
                                     { color: colors.text },
                                   ]}
-                                  numberOfLines={1}
+                                  numberOfLines={2}
+                                  ellipsizeMode="tail"
                                 >
                                   {bowler.name}
                                   {showCurrentBowlerStar ? " *" : ""}
@@ -3198,10 +3222,7 @@ export default function ScorecardScreen() {
               >
                 <View style={styles.superOverRoundTopRow}>
                   <Text
-                    style={[
-                      styles.superOverRoundName,
-                      { color: colors.text },
-                    ]}
+                    style={[styles.superOverRoundName, { color: colors.text }]}
                   >
                     Round {round.round}
                   </Text>
@@ -3727,11 +3748,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   nameCellText: {
+    width: "100%",
     color: "#FFFFFF",
     fontSize: 13,
+    lineHeight: 17,
     fontWeight: "800",
     flexShrink: 1,
     flexGrow: 0,
+    includeFontPadding: false,
   },
   playerName: {
     color: "#FFFFFF",
@@ -3747,10 +3771,13 @@ const styles = StyleSheet.create({
   },
   cell: {
     flex: 0.9,
+    flexBasis: 0,
+    minWidth: 0,
     color: "#FFFFFF",
     fontSize: 12,
     fontWeight: "800",
     textAlign: "center",
+    includeFontPadding: false,
   },
   headerText: {
     color: "#CBD5E1",
@@ -3799,10 +3826,15 @@ const styles = StyleSheet.create({
   },
   partnershipBatterSide: {
     flex: 1,
+    minWidth: 0,
   },
   partnershipBatterName: {
+    width: "100%",
     fontSize: 12,
+    lineHeight: 15,
     fontWeight: "900",
+    flexShrink: 1,
+    includeFontPadding: false,
   },
   partnershipBatterScore: {
     color: "#22C55E",
@@ -4038,6 +4070,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   overScoreBox: {
+    flexShrink: 0,
+    minWidth: 48,
     alignItems: "center",
   },
   overRuns: {
