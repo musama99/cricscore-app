@@ -193,15 +193,14 @@ const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
     const parsed = typeof value === "string" ? JSON.parse(value) : value;
 
     return Array.isArray(parsed)
-      ? parsed.filter(
-          (item): item is SuperOverRound =>
-            Boolean(
-              item &&
-                typeof item === "object" &&
-                Number.isFinite(Number(item.round)) &&
-                parseInningsSnapshot(item.firstInnings) &&
-                parseInningsSnapshot(item.secondInnings),
-            ),
+      ? parsed.filter((item): item is SuperOverRound =>
+          Boolean(
+            item &&
+            typeof item === "object" &&
+            Number.isFinite(Number(item.round)) &&
+            parseInningsSnapshot(item.firstInnings) &&
+            parseInningsSnapshot(item.secondInnings),
+          ),
         )
       : [];
   } catch {
@@ -468,8 +467,7 @@ export default function ScoringScreen() {
 
   const originalFirstInningsData = useMemo(
     () =>
-      parseInningsSnapshot(params.originalFirstInningsData) ||
-      firstInningsData,
+      parseInningsSnapshot(params.originalFirstInningsData) || firstInningsData,
     [firstInningsData, params.originalFirstInningsData],
   );
 
@@ -510,8 +508,9 @@ export default function ScoringScreen() {
     useState<InningsSnapshot | null>(null);
   const [originalSecondInningsData, setOriginalSecondInningsData] =
     useState<InningsSnapshot | null>(originalSecondInningsFromParams);
-  const [superOverRounds, setSuperOverRounds] =
-    useState<SuperOverRound[]>(initialSuperOverRounds);
+  const [superOverRounds, setSuperOverRounds] = useState<SuperOverRound[]>(
+    initialSuperOverRounds,
+  );
   const [superOverDecisionPending, setSuperOverDecisionPending] =
     useState(false);
   const [completedInningsSnapshot, setCompletedInningsSnapshot] =
@@ -2076,9 +2075,7 @@ export default function ScoringScreen() {
         originalSecondInningsData: originalSecondInningsData
           ? JSON.stringify(originalSecondInningsData)
           : "",
-        superOverFirstInningsData: isSuperOver
-          ? JSON.stringify(snapshot)
-          : "",
+        superOverFirstInningsData: isSuperOver ? JSON.stringify(snapshot) : "",
         superOverRounds: JSON.stringify(superOverRounds),
       },
     });
@@ -2165,8 +2162,7 @@ export default function ScoringScreen() {
       message: finalMessage,
     };
     const finalSnapshot =
-      pendingCompletedSnapshot ||
-      createCurrentInningsSnapshot(inningsNumber);
+      pendingCompletedSnapshot || createCurrentInningsSnapshot(inningsNumber);
 
     setShowSuperOverOfferModal(false);
     setSuperOverDecisionPending(false);
@@ -2179,8 +2175,7 @@ export default function ScoringScreen() {
       isMatchOver: true,
       matchResult: finalResult,
       originalSecondInningsData:
-        originalSecondInningsData ||
-        (!isSuperOver ? finalSnapshot : null),
+        originalSecondInningsData || (!isSuperOver ? finalSnapshot : null),
       superOverRounds,
       superOverDecisionPending: false,
     }).catch((error) => {
@@ -2211,8 +2206,7 @@ export default function ScoringScreen() {
 
     const firstTeam = originalFirst.battingTeam;
     const secondTeam = originalFirst.bowlingTeam;
-    const bowlingFirst =
-      battingFirst === firstTeam ? secondTeam : firstTeam;
+    const bowlingFirst = battingFirst === firstTeam ? secondTeam : firstTeam;
     const nextRound = superOverRounds.length + 1;
 
     setShowSuperOverBatFirstModal(false);
@@ -2315,8 +2309,7 @@ export default function ScoringScreen() {
   };
 
   const goToMatchSummary = () => {
-    const resolvedFirstInnings =
-      originalFirstInningsData || firstInningsData;
+    const resolvedFirstInnings = originalFirstInningsData || firstInningsData;
     const resolvedSecondInnings = isSuperOver
       ? originalSecondInningsData
       : createCurrentInningsSnapshot(2);
@@ -2365,8 +2358,7 @@ export default function ScoringScreen() {
       const finalNextBatsmanNumber =
         overrides.nextBatsmanNumber ?? nextBatsmanNumber;
 
-      const storedOriginalFirst =
-        originalFirstInningsData || firstInningsData;
+      const storedOriginalFirst = originalFirstInningsData || firstInningsData;
 
       const storedOriginalSecond =
         overrides.originalSecondInningsData !== undefined
@@ -2400,9 +2392,7 @@ export default function ScoringScreen() {
           ? storedOriginalFirst.totalWickets
           : totalWickets;
       const storedInningsNumber =
-        finalIsMatchOver && originalSecondWithSuperOvers
-          ? 2
-          : inningsNumber;
+        finalIsMatchOver && originalSecondWithSuperOvers ? 2 : inningsNumber;
 
       const savedTarget =
         status === "innings_break" && inningsNumber === 1
@@ -2438,9 +2428,7 @@ export default function ScoringScreen() {
           originalFirstInningsData: storedOriginalFirst,
           originalSecondInningsData: originalSecondWithSuperOvers,
           currentInningsData: storageCurrentSnapshot,
-          superOverCurrentInningsData: isSuperOver
-            ? currentSnapshot
-            : null,
+          superOverCurrentInningsData: isSuperOver ? currentSnapshot : null,
           superOverFirstInningsData: isSuperOver
             ? superOverFirstInningsData ||
               (inningsNumber === 1 ? currentSnapshot : null)
@@ -2590,7 +2578,8 @@ export default function ScoringScreen() {
                 ⚡ SUPER OVER · ROUND {superOverRound}
               </Text>
               <Text style={styles.superOverLiveSubtitle}>
-                1 over · 2 wickets · {inningsNumber === 1 ? "First innings" : "Chase"}
+                1 over · 2 wickets ·{" "}
+                {inningsNumber === 1 ? "First innings" : "Chase"}
               </Text>
             </View>
           ) : null}
@@ -3324,7 +3313,9 @@ export default function ScoringScreen() {
               <Text
                 style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
               >
-                {isSuperOver ? "Confirm the first Super Over innings before the chase." : "Please confirm before starting the chase."}
+                {isSuperOver
+                  ? "Confirm the first Super Over innings before the chase."
+                  : "Please confirm before starting the chase."}
               </Text>
 
               <View style={styles.inningsScorePreview}>
@@ -3418,7 +3409,9 @@ export default function ScoringScreen() {
               <View style={[styles.breakSummaryCard, themed.breakSummaryCard]}>
                 <View>
                   <Text style={[styles.breakLabel, themed.breakLabel]}>
-                    {isSuperOver ? `Super Over ${superOverRound}` : "1st Innings"}
+                    {isSuperOver
+                      ? `Super Over ${superOverRound}`
+                      : "1st Innings"}
                   </Text>
                   <Text style={[styles.breakTeam, themed.breakTeam]}>
                     {battingTeam}
@@ -3580,9 +3573,7 @@ export default function ScoringScreen() {
               </View>
 
               <Text style={[styles.darkModalTitle, themed.darkModalTitle]}>
-                {superOverRounds.length > 0
-                  ? "Super Over Tied"
-                  : "Match Tied"}
+                {superOverRounds.length > 0 ? "Super Over Tied" : "Match Tied"}
               </Text>
               <Text
                 style={[styles.darkModalSubtitle, themed.darkModalSubtitle]}
@@ -5842,43 +5833,51 @@ const styles = StyleSheet.create({
     flex: 1,
     flexBasis: 0,
     minWidth: 0,
-    minHeight: 56,
+    minHeight: 60,
     backgroundColor: "#F8FAFC",
     borderRadius: 12,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
+    paddingVertical: 5,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
     borderColor: "#E2E8F0",
   },
   partnershipActionButton: {
-    flex: 1.45,
+    flex: 1,
     flexBasis: 0,
     minWidth: 0,
-    minHeight: 56,
+    minHeight: 60,
     backgroundColor: "#FACC15",
-    borderRadius: 14,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
     borderColor: "#EAB308",
-    flexDirection: "row",
-    paddingHorizontal: 5,
+    flexDirection: "column",
+    paddingHorizontal: 3,
+    paddingVertical: 4,
   },
   partnershipIcon: {
-    fontSize: 21,
-    marginRight: 6,
+    fontSize: 18,
+    lineHeight: 21,
+    marginBottom: 1,
+    textAlign: "center",
+    includeFontPadding: false,
   },
   partnershipTextBox: {
-    flex: 1,
+    width: "100%",
     minWidth: 0,
-    alignItems: "flex-start",
+    alignItems: "center",
+    justifyContent: "center",
   },
   partnershipLabel: {
     width: "100%",
     color: "#0F172A",
     fontWeight: "900",
     fontSize: 9,
+    lineHeight: 11,
+    textAlign: "center",
     textTransform: "uppercase",
     includeFontPadding: false,
   },
@@ -5886,18 +5885,21 @@ const styles = StyleSheet.create({
     width: "100%",
     color: "#0F172A",
     fontWeight: "900",
-    fontSize: 16,
-    marginTop: 1,
+    fontSize: 13,
+    lineHeight: 15,
+    marginTop: 0,
+    textAlign: "center",
     includeFontPadding: false,
   },
   endInningsActionButton: {
     flex: 1,
     flexBasis: 0,
     minWidth: 0,
-    minHeight: 56,
-    backgroundColor: "#DC2626",
+    minHeight: 60,
+    backgroundColor: "#ea5050",
     borderRadius: 12,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
+    paddingVertical: 5,
     alignItems: "center",
     justifyContent: "center",
   },

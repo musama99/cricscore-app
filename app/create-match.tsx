@@ -142,7 +142,6 @@ export default function CreateMatchScreen() {
 
   const optionStyle = (active: boolean) => [
     styles.optionButton,
-    isCompactLayout && styles.optionButtonCompact,
     {
       backgroundColor: active ? colors.primary : isDark ? "#0F172A" : "#FFFFFF",
       borderColor: active ? colors.primary : colors.border,
@@ -485,12 +484,7 @@ export default function CreateMatchScreen() {
               Toss Won By <Text style={styles.requiredStar}>*</Text>
             </Text>
 
-            <View
-              style={[
-                styles.optionRow,
-                isCompactLayout && styles.optionRowCompact,
-              ]}
-            >
+            <View style={styles.optionRow}>
               <TouchableOpacity
                 accessibilityRole="button"
                 style={optionStyle(tossWinner === "teamA")}
@@ -534,12 +528,7 @@ export default function CreateMatchScreen() {
               Choose To <Text style={styles.requiredStar}>*</Text>
             </Text>
 
-            <View
-              style={[
-                styles.optionRow,
-                isCompactLayout && styles.optionRowCompact,
-              ]}
-            >
+            <View style={styles.optionRow}>
               <TouchableOpacity
                 accessibilityRole="button"
                 style={optionStyle(chooseTo === "bat")}
@@ -551,6 +540,8 @@ export default function CreateMatchScreen() {
                 <Text
                   style={optionTextStyle(chooseTo === "bat")}
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
                   allowFontScaling={false}
                 >
                   Bat
@@ -568,6 +559,8 @@ export default function CreateMatchScreen() {
                 <Text
                   style={optionTextStyle(chooseTo === "bowl")}
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.72}
                   allowFontScaling={false}
                 >
                   Bowl
@@ -818,12 +811,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexDirection: "row",
   },
-  optionButtonCompact: {
-    flex: 0,
-    flexBasis: "auto",
-    width: "100%",
-  },
-
   startButton: {
     minHeight: 50,
     borderRadius: 16,
@@ -903,15 +890,13 @@ const styles = StyleSheet.create({
     width: "100%",
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 10,
-  },
-  optionRowCompact: {
-    flexDirection: "column",
+    gap: 8,
   },
 
   optionEmoji: {
+    flexShrink: 0,
     fontSize: 17,
-    marginRight: 7,
+    marginRight: 5,
   },
   optionText: {
     flex: 1,
