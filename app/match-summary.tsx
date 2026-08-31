@@ -134,14 +134,13 @@ const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
     const parsed = typeof value === "string" ? JSON.parse(value) : value;
 
     return Array.isArray(parsed)
-      ? parsed.filter(
-          (item): item is SuperOverRound =>
-            Boolean(
-              item &&
-                typeof item === "object" &&
-                parseSnapshot(item.firstInnings) &&
-                parseSnapshot(item.secondInnings),
-            ),
+      ? parsed.filter((item): item is SuperOverRound =>
+          Boolean(
+            item &&
+            typeof item === "object" &&
+            parseSnapshot(item.firstInnings) &&
+            parseSnapshot(item.secondInnings),
+          ),
         )
       : [];
   } catch {
@@ -151,6 +150,48 @@ const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
 
 const oversFromBalls = (legalBalls: number) => {
   return `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+};
+
+const getWinningTeam = (
+  resultMessage: string,
+  inningsList: (InningsSnapshot | null)[],
+  superOverRounds: SuperOverRound[] = [],
+): string | null => {
+  const teams = Array.from(
+    new Set(
+      inningsList.flatMap((innings) =>
+        innings ? [innings.battingTeam, innings.bowlingTeam] : [],
+      ),
+    ),
+  )
+    .map((team) => team.trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  const messages = [
+    resultMessage,
+    ...[...superOverRounds].reverse().map((round) => round.result),
+  ]
+    .map((message) => message.trim().replace(/\.$/, "").toLowerCase())
+    .filter(Boolean);
+
+  for (const message of messages) {
+    if (message.includes("tied")) continue;
+
+    for (const team of teams) {
+      const normalizedTeam = team.toLowerCase();
+
+      if (
+        message.startsWith(`${normalizedTeam} won by `) ||
+        message === `${normalizedTeam} won the super over` ||
+        message.startsWith(`${normalizedTeam} won the super over `)
+      ) {
+        return team;
+      }
+    }
+  }
+
+  return null;
 };
 
 const getBattingStats = (innings: InningsSnapshot): BatterStat[] => {
@@ -268,9 +309,20 @@ const getHighestPartnership = (
 const getPlayerOfMatch = (
   batters: BatterStat[],
   bowlers: BowlerStat[],
+  winningTeam: string | null,
 ): { name: string; detail: string } | null => {
-  const topBatter = batters[0];
-  const bestBowler = bowlers[0];
+  if (!winningTeam) return null;
+
+  const normalizedWinner = winningTeam.trim().toLowerCase();
+  const winningBatters = batters.filter(
+    (batter) => batter.team?.trim().toLowerCase() === normalizedWinner,
+  );
+  const winningBowlers = bowlers.filter(
+    (bowler) => bowler.team?.trim().toLowerCase() === normalizedWinner,
+  );
+
+  const topBatter = winningBatters[0];
+  const bestBowler = winningBowlers[0];
 
   if (!topBatter && !bestBowler) return null;
 
@@ -381,9 +433,18 @@ export default function MatchSummaryScreen() {
     () => getHighestPartnership(innings),
     [innings],
   );
+  const winningTeam = useMemo(
+    () =>
+      getWinningTeam(
+        resultMessage,
+        [firstInnings, secondInnings],
+        superOverRounds,
+      ),
+    [firstInnings, resultMessage, secondInnings, superOverRounds],
+  );
   const playerOfMatch = useMemo(
-    () => getPlayerOfMatch(allBatters, allBowlers),
-    [allBatters, allBowlers],
+    () => getPlayerOfMatch(allBatters, allBowlers, winningTeam),
+    [allBatters, allBowlers, winningTeam],
   );
 
   const showNotice = (
@@ -422,12 +483,7 @@ export default function MatchSummaryScreen() {
 
     const exportLayout = summaryExportLayoutRef.current;
     const captureSize = isValidImageExportLayout(exportLayout)
-      ? getHighQualityCaptureSize(
-          exportLayout,
-          1440,
-          16000,
-          20_000_000,
-        )
+      ? getHighQualityCaptureSize(exportLayout, 1440, 16000, 20_000_000)
       : null;
 
     return viewShotRef.current.capture({

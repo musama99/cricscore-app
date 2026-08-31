@@ -31,7 +31,15 @@ type Ball = {
   bowler: string;
   wicketType?: WicketType;
   dismissedPlayer?: string;
+  wicketHelper?: string;
+  nextStriker?: string;
+  nextNonStriker?: string;
   label: string;
+};
+
+type RetiredPlayer = {
+  name: string;
+  reason: "Injury" | "Illness" | "Retired Hurt";
 };
 
 export type InningsSnapshot = {
@@ -51,6 +59,7 @@ export type InningsSnapshot = {
   currentBowler: string;
   balls: Ball[];
   target?: number;
+  retiredPlayers?: RetiredPlayer[];
   superOverRounds?: SuperOverRound[];
 };
 
@@ -69,6 +78,8 @@ type BatterStat = {
   balls: number;
   fours: number;
   sixes: number;
+  dismissal: string;
+  isNotOut: boolean;
 };
 
 type BowlerStat = {
@@ -81,8 +92,16 @@ type BowlerStat = {
 
 type PartnershipStat = {
   pair: string;
+  playerOne: string;
+  playerTwo: string;
+  playerOneRuns: number;
+  playerTwoRuns: number;
+  playerOneBalls: number;
+  playerTwoBalls: number;
   runs: number;
   balls: number;
+  wickets: number;
+  endedBy: string;
   team: string;
 };
 
@@ -102,6 +121,70 @@ const strikeRate = (runs: number, balls: number) =>
 const economyRate = (runs: number, balls: number) =>
   balls === 0 ? "0.0" : ((runs / balls) * 6).toFixed(1);
 
+const formatDismissal = (ball: Ball) => {
+  const bowler = ball.bowler || "Bowler";
+  const helper = ball.wicketHelper?.trim() || "Fielder";
+
+  switch (ball.wicketType) {
+    case "bowled":
+      return `b ${bowler}`;
+    case "caught":
+      return `c ${helper} b ${bowler}`;
+    case "stumped":
+      return `st ${helper} b ${bowler}`;
+    case "lbw":
+      return `lbw b ${bowler}`;
+    case "hitWicket":
+      return `hit wicket b ${bowler}`;
+    case "runOut":
+      return `run out (${helper})`;
+    default:
+      return "out";
+  }
+};
+
+const getWinningTeam = (
+  resultMessage: string,
+  inningsList: (InningsSnapshot | null)[],
+  superOverRounds: SuperOverRound[] = [],
+): string | null => {
+  const teams = Array.from(
+    new Set(
+      inningsList.flatMap((innings) =>
+        innings ? [innings.battingTeam, innings.bowlingTeam] : [],
+      ),
+    ),
+  )
+    .map((team) => team.trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  const messages = [
+    resultMessage,
+    ...[...superOverRounds].reverse().map((round) => round.result),
+  ]
+    .map((message) => message.trim().replace(/\.$/, "").toLowerCase())
+    .filter(Boolean);
+
+  for (const message of messages) {
+    if (message.includes("tied")) continue;
+
+    for (const team of teams) {
+      const normalizedTeam = team.toLowerCase();
+
+      if (
+        message.startsWith(`${normalizedTeam} won by `) ||
+        message === `${normalizedTeam} won the super over` ||
+        message.startsWith(`${normalizedTeam} won the super over `)
+      ) {
+        return team;
+      }
+    }
+  }
+
+  return null;
+};
+
 const getBattingStats = (innings: InningsSnapshot): BatterStat[] => {
   const stats: Record<string, BatterStat> = {};
   const ensureBatter = (name?: string) => {
@@ -114,26 +197,54 @@ const getBattingStats = (innings: InningsSnapshot): BatterStat[] => {
         balls: 0,
         fours: 0,
         sixes: 0,
+        dismissal: "not out",
+        isNotOut: true,
       };
   };
   innings.balls.forEach((ball) => {
     ensureBatter(ball.striker);
     ensureBatter(ball.nonStriker);
     ensureBatter(ball.dismissedPlayer);
-    if (!ball.striker) return;
-    stats[ball.striker].runs += ball.batterRuns;
-    const countsAsBall =
-      ball.isLegal ||
-      ((ball.deliveryType === "noBall" ||
-        ball.deliveryType === "noBallWicket") &&
-        ball.batterRuns > 0);
-    if (countsAsBall) stats[ball.striker].balls += 1;
-    if (ball.batterRuns === 4) stats[ball.striker].fours += 1;
-    if (ball.batterRuns === 6) stats[ball.striker].sixes += 1;
+
+    if (ball.striker) {
+      stats[ball.striker].runs += ball.batterRuns;
+      const countsAsBall =
+        ball.isLegal ||
+        ((ball.deliveryType === "noBall" ||
+          ball.deliveryType === "noBallWicket") &&
+          ball.batterRuns > 0);
+      if (countsAsBall) stats[ball.striker].balls += 1;
+      if (ball.batterRuns === 4) stats[ball.striker].fours += 1;
+      if (ball.batterRuns === 6) stats[ball.striker].sixes += 1;
+    }
+
+    if (ball.isWicket && ball.dismissedPlayer) {
+      stats[ball.dismissedPlayer].dismissal = formatDismissal(ball);
+      stats[ball.dismissedPlayer].isNotOut = false;
+    }
   });
-  return Object.values(stats).sort(
-    (a, b) => b.runs - a.runs || a.balls - b.balls,
-  );
+
+  const batters = Object.values(stats).map((batter) => {
+    const retired = innings.retiredPlayers?.find(
+      (item) =>
+        item.name.trim().toLowerCase() === batter.name.trim().toLowerCase(),
+    );
+
+    if (retired && batter.isNotOut) {
+      return {
+        ...batter,
+        dismissal:
+          retired.reason === "Retired Hurt"
+            ? "retired hurt"
+            : `retired ${retired.reason.toLowerCase()}`,
+      };
+    }
+
+    return batter;
+  });
+
+  // Preserve the order batters first appeared at the crease.
+  return batters;
 };
 
 const getBowlingStats = (innings: InningsSnapshot): BowlerStat[] => {
@@ -154,9 +265,8 @@ const getBowlingStats = (innings: InningsSnapshot): BowlerStat[] => {
     if (ball.isWicket && ball.wicketType !== "runOut")
       stats[ball.bowler].wickets += 1;
   });
-  return Object.values(stats).sort(
-    (a, b) => b.wickets - a.wickets || a.runs - b.runs,
-  );
+  // Preserve the order bowlers first entered the attack.
+  return Object.values(stats);
 };
 
 const getExtrasBreakdown = (item: InningsSnapshot) => {
@@ -201,16 +311,98 @@ const getFallOfWickets = (item: InningsSnapshot) => {
 };
 
 const getPartnershipsForInnings = (item: InningsSnapshot) => {
-  const map: Record<string, PartnershipStat> = {};
+  if (item.balls.length === 0) return [] as PartnershipStat[];
+
+  const normalizeName = (name?: string) => name?.trim() || "";
+  const makePairKey = (playerA?: string, playerB?: string) =>
+    [normalizeName(playerA), normalizeName(playerB)].sort().join("|");
+
+  const result: PartnershipStat[] = [];
+
+  let currentPlayerOne = normalizeName(item.balls[0].striker) || "Batter 1";
+  let currentPlayerTwo = normalizeName(item.balls[0].nonStriker) || "Batter 2";
+  let currentKey = makePairKey(currentPlayerOne, currentPlayerTwo);
+  let currentRuns = 0;
+  let currentBalls = 0;
+  let currentWickets = 0;
+  let playerOneRuns = 0;
+  let playerTwoRuns = 0;
+  let playerOneBalls = 0;
+  let playerTwoBalls = 0;
+
+  const resetCurrent = (playerA?: string, playerB?: string) => {
+    currentPlayerOne = normalizeName(playerA) || "Batter 1";
+    currentPlayerTwo = normalizeName(playerB) || "Batter 2";
+    currentKey = makePairKey(currentPlayerOne, currentPlayerTwo);
+    currentRuns = 0;
+    currentBalls = 0;
+    currentWickets = 0;
+    playerOneRuns = 0;
+    playerTwoRuns = 0;
+    playerOneBalls = 0;
+    playerTwoBalls = 0;
+  };
+
+  const pushCurrent = (endedBy: string) => {
+    if (currentRuns === 0 && currentBalls === 0 && currentWickets === 0) {
+      return;
+    }
+
+    result.push({
+      pair: `${currentPlayerOne} + ${currentPlayerTwo}`,
+      playerOne: currentPlayerOne,
+      playerTwo: currentPlayerTwo,
+      playerOneRuns,
+      playerTwoRuns,
+      playerOneBalls,
+      playerTwoBalls,
+      runs: currentRuns,
+      balls: currentBalls,
+      wickets: currentWickets,
+      endedBy,
+      team: item.battingTeam,
+    });
+  };
+
   item.balls.forEach((ball) => {
-    if (!ball.striker || !ball.nonStriker) return;
-    const pair = [ball.striker, ball.nonStriker].sort().join(" + ");
-    if (!map[pair])
-      map[pair] = { pair, runs: 0, balls: 0, team: item.battingTeam };
-    map[pair].runs += ball.teamRuns;
-    if (ball.isLegal) map[pair].balls += 1;
+    const ballPairKey = makePairKey(ball.striker, ball.nonStriker);
+
+    if (currentKey && ballPairKey !== currentKey) {
+      pushCurrent("Retired / changed");
+      resetCurrent(ball.striker, ball.nonStriker);
+    }
+
+    currentRuns += ball.teamRuns;
+    if (ball.isLegal) currentBalls += 1;
+
+    const strikerName = normalizeName(ball.striker);
+    const countsAsBatterFacedBall =
+      ball.isLegal ||
+      ((ball.deliveryType === "noBall" ||
+        ball.deliveryType === "noBallWicket") &&
+        ball.batterRuns > 0);
+
+    if (strikerName === currentPlayerOne) {
+      playerOneRuns += ball.batterRuns;
+      if (countsAsBatterFacedBall) playerOneBalls += 1;
+    } else if (strikerName === currentPlayerTwo) {
+      playerTwoRuns += ball.batterRuns;
+      if (countsAsBatterFacedBall) playerTwoBalls += 1;
+    }
+
+    if (ball.isWicket) {
+      currentWickets += 1;
+      pushCurrent(
+        ball.dismissedPlayer ? `${ball.dismissedPlayer} out` : "Wicket",
+      );
+      resetCurrent(ball.nextStriker, ball.nextNonStriker);
+    }
   });
-  return Object.values(map).sort((a, b) => b.runs - a.runs);
+
+  pushCurrent("Not out");
+
+  // Do not sort: this array is the actual partnership sequence.
+  return result;
 };
 
 const getHighestPartnership = (innings: InningsSnapshot[]) => {
@@ -218,12 +410,28 @@ const getHighestPartnership = (innings: InningsSnapshot[]) => {
   return all.sort((a, b) => b.runs - a.runs)[0] || null;
 };
 
-const getPlayerOfMatch = (batters: BatterStat[], bowlers: BowlerStat[]) => {
-  const top = batters[0],
-    best = bowlers[0];
+const getPlayerOfMatch = (
+  batters: BatterStat[],
+  bowlers: BowlerStat[],
+  winningTeam: string | null,
+) => {
+  if (!winningTeam) return null;
+
+  const normalizedWinner = winningTeam.trim().toLowerCase();
+  const winningBatters = batters.filter(
+    (batter) => batter.team?.trim().toLowerCase() === normalizedWinner,
+  );
+  const winningBowlers = bowlers.filter(
+    (bowler) => bowler.team?.trim().toLowerCase() === normalizedWinner,
+  );
+
+  const top = winningBatters[0];
+  const best = winningBowlers[0];
+
   if (!top && !best) return null;
   if (!best) return { name: top.name, detail: `${top.runs} (${top.balls})` };
   if (!top) return { name: best.name, detail: `${best.wickets}/${best.runs}` };
+
   return best.wickets * 25 - best.runs * 0.2 > top.runs
     ? { name: best.name, detail: `${best.wickets}/${best.runs}` }
     : { name: top.name, detail: `${top.runs} (${top.balls})` };
@@ -559,7 +767,12 @@ export function buildPdfReportHtml({
     (a, b) => b.wickets - a.wickets || a.runs - b.runs,
   );
   const highestPartnership = getHighestPartnership(innings);
-  const playerOfMatch = getPlayerOfMatch(allBatters, allBowlers);
+  const winningTeam = getWinningTeam(
+    resultMessage,
+    [firstInnings, secondInnings],
+    resolvedSuperOverRounds,
+  );
+  const playerOfMatch = getPlayerOfMatch(allBatters, allBowlers, winningTeam);
   const isFullMatch = Boolean(firstInnings && secondInnings);
   const teamA = firstInnings?.battingTeam || "Team A";
   const teamB =
@@ -579,7 +792,7 @@ export function buildPdfReportHtml({
     batters: BatterStat[],
     heading = "🏏 Batting Scorecard",
   ) =>
-    `<h3>${heading}</h3><table><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>${batters.length ? batters.map((b) => `<tr><td>${escapeHtml(b.name)}</td><td>${b.runs}</td><td>${b.balls}</td><td>${b.fours}</td><td>${b.sixes}</td><td>${strikeRate(b.runs, b.balls)}</td></tr>`).join("") : `<tr><td colspan="6">No batting data</td></tr>`}</tbody></table>`;
+    `<h3>${heading}</h3><table class="batting-table"><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>${batters.length ? batters.map((b) => `<tr><td><div class="batter-name">${escapeHtml(b.name)}</div><div class="dismissal-text">${escapeHtml(b.dismissal)}</div></td><td>${b.runs}</td><td>${b.balls}</td><td>${b.fours}</td><td>${b.sixes}</td><td>${strikeRate(b.runs, b.balls)}</td></tr>`).join("") : `<tr><td colspan="6">No batting data</td></tr>`}</tbody></table>`;
 
   const bowlerTable = (
     bowlers: BowlerStat[],
@@ -601,8 +814,65 @@ export function buildPdfReportHtml({
   const partnershipsTable = (
     rows: ReturnType<typeof getPartnershipsForInnings>,
     heading = "🤝 Partnerships",
-  ) =>
-    `<h3>${heading}</h3><table><thead><tr><th>Pair</th><th>Runs</th><th>Balls</th></tr></thead><tbody>${rows.length ? rows.map((x) => `<tr><td>${escapeHtml(x.pair)}</td><td>${x.runs}</td><td>${x.balls}</td></tr>`).join("") : `<tr><td colspan="3">No partnerships</td></tr>`}</tbody></table>`;
+  ) => {
+    if (rows.length === 0) {
+      return `<h3>${heading}</h3><div class="partnership-empty">No partnership data</div>`;
+    }
+
+    return `
+      <h3>${heading}</h3>
+      <div class="partnership-list">
+        ${rows
+          .map((row, index) => {
+            const contributionRuns = row.playerOneRuns + row.playerTwoRuns;
+            const playerOnePercent =
+              contributionRuns > 0
+                ? (row.playerOneRuns / contributionRuns) * 100
+                : 50;
+            const playerTwoPercent =
+              contributionRuns > 0
+                ? (row.playerTwoRuns / contributionRuns) * 100
+                : 50;
+
+            return `
+              <div class="partnership-row">
+                <div class="partnership-meta">
+                  <span>Partnership ${index + 1}</span>
+                  <span>${escapeHtml(row.endedBy)}</span>
+                </div>
+
+                <div class="partnership-main">
+                  <div class="partnership-player">
+                    <div class="partnership-player-name">${escapeHtml(row.playerOne)}</div>
+                    <div class="partnership-player-stat">
+                      ${row.playerOneRuns} <span>(${row.playerOneBalls})</span>
+                    </div>
+                  </div>
+
+                  <div class="partnership-total">
+                    <strong>${row.runs}</strong>
+                    <span>${row.balls} balls</span>
+                  </div>
+
+                  <div class="partnership-player partnership-player-right">
+                    <div class="partnership-player-name">${escapeHtml(row.playerTwo)}</div>
+                    <div class="partnership-player-stat">
+                      ${row.playerTwoRuns} <span>(${row.playerTwoBalls})</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="partnership-bar">
+                  <div class="partnership-bar-left" style="width:${playerOnePercent}%"></div>
+                  <div class="partnership-bar-right" style="width:${playerTwoPercent}%"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+  };
 
   // Keep each innings in one continuous document flow. The print engine
   // paginates table rows naturally and repeats table headers on new pages,
@@ -1203,6 +1473,121 @@ color: #0F172A;
 tbody tr:nth-child(even) td { background: #F8FAFC; }
 tbody tr:last-child td { border-bottom: 0; }
 td strong { color: #14532D; font-weight: 900; }
+
+.batting-table th:first-child,
+.batting-table td:first-child {
+width: 38%;
+}
+.batter-name {
+font-size: 10.5px;
+font-weight: 900;
+color: #0F172A;
+line-height: 1.25;
+overflow-wrap: anywhere;
+}
+.dismissal-text {
+margin-top: 2px;
+font-size: 8.5px;
+font-weight: 700;
+line-height: 1.25;
+color: #64748B;
+overflow-wrap: anywhere;
+}
+
+.partnership-list {
+width: 100%;
+background: #FFFFFF;
+border: 1px solid #E2E8F0;
+border-radius: 14px;
+overflow: hidden;
+box-shadow: 0 8px 18px rgba(15, 23, 42, 0.04);
+}
+.partnership-row {
+padding: 9px 12px 10px;
+border-bottom: 1px solid #E5E7EB;
+break-inside: avoid;
+page-break-inside: avoid;
+}
+.partnership-row:nth-child(even) { background: #F8FAFC; }
+.partnership-row:last-child { border-bottom: 0; }
+.partnership-meta {
+display: flex;
+justify-content: space-between;
+align-items: center;
+gap: 10px;
+margin-bottom: 5px;
+font-size: 7px;
+line-height: 1.2;
+font-weight: 900;
+text-transform: uppercase;
+letter-spacing: 0.3px;
+color: #64748B;
+}
+.partnership-main {
+display: grid;
+grid-template-columns: minmax(0, 1fr) 72px minmax(0, 1fr);
+align-items: center;
+gap: 10px;
+}
+.partnership-player { min-width: 0; text-align: left; }
+.partnership-player-right { text-align: right; }
+.partnership-player-name {
+font-size: 10.5px;
+line-height: 1.2;
+font-weight: 900;
+color: #0F172A;
+overflow-wrap: anywhere;
+}
+.partnership-player-stat {
+margin-top: 3px;
+font-size: 10px;
+line-height: 1.2;
+font-weight: 900;
+color: #166534;
+}
+.partnership-player-stat span {
+font-size: 8.5px;
+font-weight: 800;
+color: #64748B;
+}
+.partnership-total { text-align: center; min-width: 0; }
+.partnership-total strong {
+display: block;
+font-size: 21px;
+line-height: 1;
+font-weight: 900;
+color: #0F172A;
+}
+.partnership-total span {
+display: block;
+margin-top: 3px;
+font-size: 7.5px;
+line-height: 1.1;
+font-weight: 900;
+text-transform: uppercase;
+color: #64748B;
+}
+.partnership-bar {
+display: flex;
+width: 58%;
+height: 6px;
+margin: 7px auto 0;
+overflow: hidden;
+border-radius: 999px;
+background: #E2E8F0;
+}
+.partnership-bar-left { height: 100%; background: #16A34A; }
+.partnership-bar-right { height: 100%; background: #86EFAC; }
+.partnership-empty {
+padding: 14px;
+border: 1px dashed #CBD5E1;
+border-radius: 12px;
+background: #F8FAFC;
+color: #64748B;
+font-size: 10px;
+font-weight: 800;
+text-align: center;
+}
 
 .charts-block {
 margin-top: 14px;

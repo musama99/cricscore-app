@@ -237,13 +237,12 @@ const parseSuperOverRounds = (value: unknown): SuperOverRound[] => {
     const parsed = typeof value === "string" ? JSON.parse(value) : value;
 
     return Array.isArray(parsed)
-      ? parsed.filter(
-          (item): item is SuperOverRound =>
-            Boolean(
-              item &&
-                parseSnapshot(item.firstInnings) &&
-                parseSnapshot(item.secondInnings),
-            ),
+      ? parsed.filter((item): item is SuperOverRound =>
+          Boolean(
+            item &&
+            parseSnapshot(item.firstInnings) &&
+            parseSnapshot(item.secondInnings),
+          ),
         )
       : [];
   } catch {
@@ -306,6 +305,48 @@ const splitResult = (message: string) => {
     margin: `WON BY ${match[2].trim().toUpperCase()}`,
     full: cleaned,
   };
+};
+
+const getWinningTeam = (
+  resultMessage: string,
+  inningsList: (InningsSnapshot | null)[],
+  superOverRounds: SuperOverRound[] = [],
+): string | null => {
+  const teams = Array.from(
+    new Set(
+      inningsList.flatMap((innings) =>
+        innings ? [innings.battingTeam, innings.bowlingTeam] : [],
+      ),
+    ),
+  )
+    .map((team) => team.trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+
+  const messages = [
+    resultMessage,
+    ...[...superOverRounds].reverse().map((round) => round.result),
+  ]
+    .map((message) => message.trim().replace(/\.$/, "").toLowerCase())
+    .filter(Boolean);
+
+  for (const message of messages) {
+    if (message.includes("tied")) continue;
+
+    for (const team of teams) {
+      const normalizedTeam = team.toLowerCase();
+
+      if (
+        message.startsWith(`${normalizedTeam} won by `) ||
+        message === `${normalizedTeam} won the super over` ||
+        message.startsWith(`${normalizedTeam} won the super over `)
+      ) {
+        return team;
+      }
+    }
+  }
+
+  return null;
 };
 
 const getBattingStats = (innings: InningsSnapshot | null): BatterStat[] => {
@@ -427,9 +468,23 @@ const getHighestPartnership = (
   return best;
 };
 
-const getPlayerOfMatch = (batters: BatterStat[], bowlers: BowlerStat[]) => {
-  const topBatter = [...batters].sort((a, b) => b.runs - a.runs)[0];
-  const topBowler = [...bowlers].sort(
+const getPlayerOfMatch = (
+  batters: BatterStat[],
+  bowlers: BowlerStat[],
+  winningTeam: string | null,
+) => {
+  if (!winningTeam) return null;
+
+  const normalizedWinner = winningTeam.trim().toLowerCase();
+  const winningBatters = batters.filter(
+    (batter) => batter.team.trim().toLowerCase() === normalizedWinner,
+  );
+  const winningBowlers = bowlers.filter(
+    (bowler) => bowler.team.trim().toLowerCase() === normalizedWinner,
+  );
+
+  const topBatter = [...winningBatters].sort((a, b) => b.runs - a.runs)[0];
+  const topBowler = [...winningBowlers].sort(
     (a, b) => b.wickets - a.wickets || a.runs - b.runs,
   )[0];
 
@@ -456,11 +511,7 @@ const getPlayerOfMatch = (batters: BatterStat[], bowlers: BowlerStat[]) => {
     };
   }
 
-  return {
-    name: "Player",
-    detail: "0 (0)",
-    subDetail: "0 fours  |  0 sixes",
-  };
+  return null;
 };
 
 export default function MatchPosterScreen() {
@@ -527,9 +578,19 @@ export default function MatchPosterScreen() {
     [firstInnings, secondInnings],
   );
 
+  const winningTeam = useMemo(
+    () =>
+      getWinningTeam(
+        resultMessage,
+        [firstInnings, secondInnings],
+        superOverRounds,
+      ),
+    [firstInnings, resultMessage, secondInnings, superOverRounds],
+  );
+
   const playerOfMatch = useMemo(
-    () => getPlayerOfMatch(allBatters, allBowlers),
-    [allBatters, allBowlers],
+    () => getPlayerOfMatch(allBatters, allBowlers, winningTeam),
+    [allBatters, allBowlers, winningTeam],
   );
 
   const topBatter = allBatters[0] || null;
@@ -731,7 +792,7 @@ export default function MatchPosterScreen() {
     {
       icon: "🏆",
       label: "PLAYER OF THE MATCH",
-      value: playerOfMatch.name,
+      value: playerOfMatch?.name || "—",
     },
     {
       icon: "🏏",
@@ -935,10 +996,7 @@ export default function MatchPosterScreen() {
           </Text>
           {latestSuperOver ? (
             <Text
-              style={[
-                styles.posterSuperOverScore,
-                { color: config.muted },
-              ]}
+              style={[styles.posterSuperOverScore, { color: config.muted }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.62}
@@ -1182,10 +1240,7 @@ export default function MatchPosterScreen() {
           </Text>
           {latestSuperOver ? (
             <Text
-              style={[
-                styles.posterSuperOverScore,
-                { color: config.muted },
-              ]}
+              style={[styles.posterSuperOverScore, { color: config.muted }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.62}
@@ -1414,10 +1469,7 @@ export default function MatchPosterScreen() {
           </Text>
           {latestSuperOver ? (
             <Text
-              style={[
-                styles.posterSuperOverScore,
-                { color: "#FFFFFF" },
-              ]}
+              style={[styles.posterSuperOverScore, { color: "#FFFFFF" }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.62}
@@ -1479,7 +1531,7 @@ export default function MatchPosterScreen() {
       {
         icon: "🏆",
         label: "PLAYER OF THE MATCH",
-        value: playerOfMatch.name,
+        value: playerOfMatch?.name || "—",
         iconColor: "#A78BFA",
       },
       {
@@ -1718,10 +1770,7 @@ export default function MatchPosterScreen() {
             </Text>
             {latestSuperOver ? (
               <Text
-                style={[
-                  styles.posterSuperOverScore,
-                  { color: config.muted },
-                ]}
+                style={[styles.posterSuperOverScore, { color: config.muted }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.62}
@@ -1951,10 +2000,7 @@ export default function MatchPosterScreen() {
           </Text>
           {latestSuperOver ? (
             <Text
-              style={[
-                styles.posterSuperOverScore,
-                { color: "#FFFFFF" },
-              ]}
+              style={[styles.posterSuperOverScore, { color: "#FFFFFF" }]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.62}
